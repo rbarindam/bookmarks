@@ -1,0 +1,91 @@
+{
+  "version": 2,
+  "model_target": "macOS 27 Apple Intelligence on-device (SystemLanguageModel via bin/bookmarks-ai)",
+  "design_principles": [
+    "Atomic micro-skills with small enum-constrained schemas",
+    "Deterministic pre-extraction of URLs, relative/absolute dates, and candidate catalog IDs",
+    "Two-stage Route -> Extract orchestration with Python grounding",
+    "Explicit screen context: modal_item_id > active filtered visible_ids > entire catalog",
+    "Confirmation gate for bulk deletes (>1 item) plus 1-click Undo snapshots"
+  ],
+  "skills": [
+    {
+      "id": "add_item",
+      "skill_dir": ".agents/skills/bookmark-add",
+      "cli": "manage.py add [--url URL] [--title TITLE] [--type TYPE] [--status STATUS] [--date DATE] [--add-link URL]",
+      "examples": ["add this entry to wishlist https://...", "save Dune 2021", "add receipt tracker app idea"]
+    },
+    {
+      "id": "set_status",
+      "skill_dir": ".agents/skills/bookmark-status",
+      "cli": "manage.py status TARGET STATUS [--date DATE] [--note NOTE]",
+      "examples": ["I just watched Hidden Figures 2 days ago", "finished reading Thinking, Fast and Slow", "mark abandoned"]
+    },
+    {
+      "id": "edit_item",
+      "skill_dir": ".agents/skills/bookmark-edit",
+      "cli": "manage.py edit TARGET [--title ...] [--notes ...] [--rating ...] [--add-tags ...] [--status-date ...]",
+      "examples": ["rate it 9.2", "add note watch with headphones", "change date to Nov 3rd"]
+    },
+    {
+      "id": "add_link",
+      "skill_dir": ".agents/skills/bookmark-link",
+      "cli": "manage.py link add TARGET URL [--kind buy|watch|read|listen|link] [--label LABEL]",
+      "examples": ["add amazon link https://amzn.in/d/05ObXmTs", "where to watch https://netflix.com/..."]
+    },
+    {
+      "id": "remove_link",
+      "skill_dir": ".agents/skills/bookmark-link",
+      "cli": "manage.py link remove TARGET MATCH",
+      "examples": ["remove amazon link", "delete netflix link"]
+    },
+    {
+      "id": "remove_items",
+      "skill_dir": ".agents/skills/bookmark-remove",
+      "cli": "manage.py remove TARGET",
+      "examples": ["remove this", "remove these", "remove all", "delete Dune"]
+    },
+    {
+      "id": "refresh_items",
+      "skill_dir": ".agents/skills/bookmark-refresh",
+      "cli": "manage.py refresh [TARGET | --ids ID... | --folder FOLDER | --type TYPE]",
+      "examples": ["refresh", "update ratings", "refresh thumbnails"]
+    },
+    {
+      "id": "tag_items",
+      "skill_dir": ".agents/skills/bookmark-tag",
+      "cli": "manage.py refresh --type movie (automatic on add & refresh)",
+      "examples": ["find tags for movies", "auto-tag missing tags", "backfill genre tags"]
+    },
+    {
+      "id": "move_items",
+      "skill_dir": ".agents/skills/bookmark-move",
+      "cli": "manage.py move TARGET --folder DEST",
+      "examples": ["move this to Books", "move these to Videos/Tech"]
+    },
+    {
+      "id": "organize",
+      "skill_dir": ".agents/skills/bookmark-maintain",
+      "cli": "manage.py organize",
+      "examples": ["reorganize", "reogranize", "clean up folders"]
+    },
+    {
+      "id": "prune_orphans",
+      "skill_dir": ".agents/skills/bookmark-maintain",
+      "cli": "manage.py prune",
+      "examples": ["prune unused thumbnails", "clean orphan images"]
+    },
+    {
+      "id": "verify",
+      "skill_dir": ".agents/skills/bookmark-maintain",
+      "cli": "manage.py verify",
+      "examples": ["verify", "check integrity"]
+    },
+    {
+      "id": "filter_view",
+      "skill_dir": ".agents/skills/bookmark-maintain",
+      "cli": "UI view filter action",
+      "examples": ["show only abandoned", "filter books", "clear filters"]
+    }
+  ]
+}
