@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AgentSessionsTreeProjectOrder">{}</component>
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="SELECTIVE" />
+  </component>
+  <component name="ChangeListManager">
+    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="no git commit on app exit," />
+    <list id="008980b1-a976-431f-943c-2e0800df47b6" name="Project Locals" comment="" />
+    <option name="SHOW_DIALOG" value="false" />
+    <option name="HIGHLIGHT_CONFLICTS" value="true" />
+    <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
+    <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="Git.Settings">
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="GitHubPullRequestSearchHistory">{
+  &quot;lastFilter&quot;: {
+    &quot;state&quot;: &quot;OPEN&quot;,
+    &quot;assignee&quot;: &quot;rbarindam&quot;
+  }
+}</component>
+  <component name="GithubPullRequestsUISettings">{
+  &quot;selectedUrlAndAccountId&quot;: {
+    &quot;url&quot;: &quot;https://github.com/rbarindam/long-bookmarks.git&quot;,
+    &quot;accountId&quot;: &quot;585e2099-c8a3-4c4c-92db-b9fba5b531a0&quot;
+  }
+}</component>
+  <component name="NextEditCompletionFeaturesState">
+    <decayedCancelled>
+      <entry key="MS100" value="1.000185094830507" />
+      <entry key="MS500" value="1.2374812291913893" />
+      <entry key="S2" value="2.8641216991741207" />
+      <entry key="S5" value="4.303400404728549" />
+      <entry key="S10" value="5.540539635789117" />
+      <entry key="S30" value="12.541673191245152" />
+      <entry key="S60" value="21.64128948172967" />
+      <entry key="M2" value="35.82750822016736" />
+      <entry key="M5" value="81.0662481332088" />
+      <entry key="M10" value="153.05811233773284" />
+      <entry key="M15" value="213.12576162632922" />
+      <entry key="M30" value="354.06057469566696" />
+      <entry key="H1" value="576.7633317305842" />
+      <entry key="H2" value="889.0975347930416" />
+      <entry key="H4" value="1198.1171189800605" />
+      <entry key="D1" value="1614.9251394430848" />
+      <entry key="W1" value="1707.7807201124883" />
+    </decayedCancelled>
+    <decayedSelected>
+      <entry key="MS100" value="0.0" />
+      <entry key="MS500" value="0.0" />
+      <entry key="S2" value="0.0" />
+      <entry key="S5" value="0.0" />
+      <entry key="S10" value="2.3099509091821706E-262" />
+      <entry key="S30" value="6.19612628761916E-88" />
+      <entry key="S60" value="2.7482636804879713E-44" />
+      <entry key="M2" value="2.270479531082325E-22" />
+      <entry key="M5" value="4.612660489670291E-9" />
+      <entry key="M10" value="1.6556595294686332E-4" />
+      <entry key="M15" value="0.006213754919537661" />
+      <entry key="M30" value="0.2785056669731642" />
+      <entry key="H1" value="2.078630347508118" />
+      <entry key="H2" value="5.874451594578241" />
+      <entry key="H4" value="9.96366185492878" />
+      <entry key="D1" value="15.545295055449914" />
+      <entry key="W1" value="16.783965502933068" />
+    </decayedSelected>
+    <decayedShown>
+      <entry key="MS100" value="0.9796003314687847" />
+      <entry key="MS500" value="1.2320909882525197" />
+      <entry key="S2" value="2.8607168736995923" />
+      <entry key="S5" value="4.301277984098708" />
+      <entry key="S10" value="5.539160964869457" />
+      <entry key="S30" value="12.54063769685729" />
+      <entry key="S60" value="21.640390297081463" />
+      <entry key="M2" value="35.82674829485738" />
+      <entry key="M5" value="81.06550304023105" />
+      <entry key="M10" value="153.05751470189864" />
+      <entry key="M15" value="213.13120725932146" />
+      <entry key="M30" value="354.3380582521886" />
+      <entry key="H1" value="578.8400685079316" />
+      <entry key="H2" value="894.9696016118301" />
+      <entry key="H4" value="1208.0787958731469" />
+      <entry key="D1" value="1630.4699192913333" />
+      <entry key="W1" value="1724.564606093916" />
+    </decayedShown>
+  </component>
+  <component name="ProjectColorInfo">{
+  &quot;associatedIndex&quot;: 1,
+  &quot;fromUser&quot;: false
+}</component>
+  <component name="ProjectId" id="3NhYtkZxHLPEfIXgWvNhGzmEETB" />
+  <component name="ProjectLevelVcsManager">
+    <ConfirmationsSetting value="2" id="Add" />
+  </component>
+  <component name="ProjectViewFrontendState">
+    <option name="autoscrollFromSource" value="true" />
+  </component>
+  <component name="ProjectViewState">
+    <option name="autoscrollFromSource" value="true" />
+    <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showLibraryContents" value="true" />
+  </component>
+  <component name="PropertiesComponent">{
+  &quot;keyToString&quot;: {
+    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.typescript.service.memoryLimit.init&quot;: &quot;true&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;main&quot;,
+    &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
+    &quot;node.js.selected.package.eslint&quot;: &quot;(autodetect)&quot;,
+    &quot;nodejs_package_manager_path&quot;: &quot;npm&quot;,
+    &quot;python.packages.toolwindow.project.migrated.to.right.top.v2&quot;: &quot;true&quot;
+  }
+}</component>
+  <component name="RunManager">
+    <configuration name="main" type="PythonConfigurationType" factoryName="Python" nameIsGenerated="true">
+      <module name="long-bookmarks" />
+      <option name="ENV_FILES" value="" />
+      <option name="INTERPRETER_OPTIONS" value="" />
+      <option name="PARENT_ENVS" value="true" />
+      <envs>
+        <env name="PYTHONUNBUFFERED" value="1" />
+      </envs>
+      <option name="SDK_HOME" value="" />
+      <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+      <option name="IS_MODULE_SDK" value="true" />
+      <option name="ADD_CONTENT_ROOTS" value="true" />
+      <option name="ADD_SOURCE_ROOTS" value="true" />
+      <option name="RUN_TOOL" value="" />
+      <option name="RUN_AS_SCRIPT" value="" />
+      <option name="SCRIPT_NAME" value="$PROJECT_DIR$/main.py" />
+      <option name="PARAMETERS" value="" />
+      <option name="SHOW_COMMAND_LINE" value="false" />
+      <option name="EMULATE_TERMINAL" value="false" />
+      <option name="MODULE_MODE" value="false" />
+      <option name="REDIRECT_INPUT" value="false" />
+      <option name="INPUT_FILE" value="" />
+      <method v="2" />
+    </configuration>
+  </component>
+  <component name="SharedIndexes">
+    <attachedChunks>
+      <set>
+        <option value="bundled-python-sdk-a73a50669f77-05d4fc6e3bdb-com.jetbrains.pycharm.pro.sharedIndexes.bundled-PY-263.9005.85" />
+      </set>
+    </attachedChunks>
+  </component>
+  <component name="TaskManager">
+    <task active="true" id="Default" summary="Default task">
+      <changelist id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="" />
+      <changelist id="008980b1-a976-431f-943c-2e0800df47b6" name="Project Locals" comment="" />
+      <created>1797700982572</created>
+      <option name="number" value="Default" />
+      <option name="presentableId" value="Default" />
+      <updated>1797700982572</updated>
+    </task>
+    <task id="LOCAL-00001" summary="initial build up with test data,">
+      <option name="closed" value="true" />
+      <created>1797703663546</created>
+      <option name="number" value="00001" />
+      <option name="presentableId" value="LOCAL-00001" />
+      <option name="project" value="LOCAL" />
+      <updated>1797703663546</updated>
+    </task>
+    <task id="LOCAL-00002" summary="all skills">
+      <option name="closed" value="true" />
+      <created>1797704037984</created>
+      <option name="number" value="00002" />
+      <option name="presentableId" value="LOCAL-00002" />
+      <option name="project" value="LOCAL" />
+      <updated>1797704037984</updated>
+    </task>
+    <task id="LOCAL-00003" summary="first wishlist with youtube wat,ch later">
+      <option name="closed" value="true" />
+      <created>1797704360928</created>
+      <option name="number" value="00003" />
+      <option name="presentableId" value="LOCAL-00003" />
+      <option name="project" value="LOCAL" />
+      <updated>1797704360928</updated>
+    </task>
+    <task id="LOCAL-00004" summary="first wishlist with youtube wat,ch later">
+      <option name="closed" value="true" />
+      <created>1797704373684</created>
+      <option name="number" value="00004" />
+      <option name="presentableId" value="LOCAL-00004" />
+      <option name="project" value="LOCAL" />
+      <updated>1797704373684</updated>
+    </task>
+    <task id="LOCAL-00005" summary="a good set of my bookmarks,">
+      <option name="closed" value="true" />
+      <created>1797708098817</created>
+      <option name="number" value="00005" />
+      <option name="presentableId" value="LOCAL-00005" />
+      <option name="project" value="LOCAL" />
+      <updated>1797708098817</updated>
+    </task>
+    <task id="LOCAL-00006" summary="my bookmarks, but may not ,be the best idea here.">
+      <option name="closed" value="true" />
+      <created>1797708658423</created>
+      <option name="number" value="00006" />
+      <option name="presentableId" value="LOCAL-00006" />
+      <option name="project" value="LOCAL" />
+      <updated>1797708658423</updated>
+    </task>
+    <task id="LOCAL-00007" summary="standalone app, using on-device model. no sensitive stuff though.">
+      <option name="closed" value="true" />
+      <created>1797760733546</created>
+      <option name="number" value="00007" />
+      <option name="presentableId" value="LOCAL-00007" />
+      <option name="project" value="LOCAL" />
+      <updated>1797760733546</updated>
+    </task>
+    <task id="LOCAL-00008" summary="refinements, usage of multiple models,">
+      <option name="closed" value="true" />
+      <created>1797763985950</created>
+      <option name="number" value="00008" />
+      <option name="presentableId" value="LOCAL-00008" />
+      <option name="project" value="LOCAL" />
+      <updated>1797763985950</updated>
+    </task>
+    <task id="LOCAL-00009" summary="app upgrades,">
+      <option name="closed" value="true" />
+      <created>1797785419031</created>
+      <option name="number" value="00009" />
+      <option name="presentableId" value="LOCAL-00009" />
+      <option name="project" value="LOCAL" />
+      <updated>1797785419031</updated>
+    </task>
+    <task id="LOCAL-00010" summary="app upgrades,">
+      <option name="closed" value="true" />
+      <created>1797786457185</created>
+      <option name="number" value="00010" />
+      <option name="presentableId" value="LOCAL-00010" />
+      <option name="project" value="LOCAL" />
+      <updated>1797786457185</updated>
+    </task>
+    <task id="LOCAL-00011" summary="app upgrades">
+      <option name="closed" value="true" />
+      <created>1797786731198</created>
+      <option name="number" value="00011" />
+      <option name="presentableId" value="LOCAL-00011" />
+      <option name="project" value="LOCAL" />
+      <updated>1797786731198</updated>
+    </task>
+    <task id="LOCAL-00012" summary="app upgrades &amp; data updates">
+      <option name="closed" value="true" />
+      <created>1797788832906</created>
+      <option name="number" value="00012" />
+      <option name="presentableId" value="LOCAL-00012" />
+      <option name="project" value="LOCAL" />
+      <updated>1797788832906</updated>
+    </task>
+    <task id="LOCAL-00013" summary="app upgrades &amp; data updates">
+      <option name="closed" value="true" />
+      <created>1797792211726</created>
+      <option name="number" value="00013" />
+      <option name="presentableId" value="LOCAL-00013" />
+      <option name="project" value="LOCAL" />
+      <updated>1797792211726</updated>
+    </task>
+    <task id="LOCAL-00014" summary="app data moved to iCloud drive,">
+      <option name="closed" value="true" />
+      <created>1797865923073</created>
+      <option name="number" value="00014" />
+      <option name="presentableId" value="LOCAL-00014" />
+      <option name="project" value="LOCAL" />
+      <updated>1797865923073</updated>
+    </task>
+    <task id="LOCAL-00015" summary="no git commit on app exit,">
+      <option name="closed" value="true" />
+      <created>1797866228202</created>
+      <option name="number" value="00015" />
+      <option name="presentableId" value="LOCAL-00015" />
+      <option name="project" value="LOCAL" />
+      <updated>1797866228202</updated>
+    </task>
+    <option name="localTasksCounter" value="16" />
+    <servers />
+  </component>
+  <component name="TypeScriptGeneratedFilesManager">
+    <option name="version" value="3" />
+  </component>
+  <component name="VcsManagerConfiguration">
+    <MESSAGE value="initial build up with test data," />
+    <MESSAGE value="all skills" />
+    <MESSAGE value="first wishlist with youtube wat,ch later" />
+    <MESSAGE value="a good set of my bookmarks," />
+    <MESSAGE value="my bookmarks, but may not ,be the best idea here." />
+    <MESSAGE value="standalone app, using on-device model. no sensitive stuff though." />
+    <MESSAGE value="refinements, usage of multiple models," />
+    <MESSAGE value="app upgrades," />
+    <MESSAGE value="app upgrades" />
+    <MESSAGE value="app upgrades &amp; data updates" />
+    <MESSAGE value="app data moved to iCloud drive," />
+    <MESSAGE value="no git commit on app exit," />
+    <option name="LAST_COMMIT_MESSAGE" value="no git commit on app exit," />
+  </component>
+</project>
