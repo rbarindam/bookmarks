@@ -1936,6 +1936,1050 @@
     }
   }
 
+  // ---- Markdown renderer & live-formatted editor (Personal Notes) ----
+
+  function escapeHtmlText(text) {
+    return String(text || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function trimAutolinkTrailing(rawUrl) {
+    let url = rawUrl;
+    let trail = "";
+    while (url.length > 0) {
+      const ch = url[url.length - 1];
+      if (".,;:!?".includes(ch)) {
+        trail = ch + trail;
+        url = url.slice(0, -1);
+      } else if (ch === ")") {
+        const opens = (url.match(/\(/g) || []).length;
+        const closes = (url.match(/\)/g) || []).length;
+        if (closes > opens) {
+          trail = ch + trail;
+          url = url.slice(0, -1);
+        } else {
+          break;
+        }
+      } else {
+        break;
+      }
+    }
+    return { url, trail };
+  }
+
+  function findClosingDelim(text, from, delim) {
+    let idx = from;
+    while (idx < text.length) {
+      if (text[idx] === "\\") {
+        idx += 2;
+        continue;
+      }
+      if (text[idx] === "`") {
+        let ticks = 0;
+        while (idx + ticks < text.length && text[idx + ticks] === "`") ticks++;
+        const closeTick = text.indexOf("`".repeat(ticks), idx + ticks);
+        if (closeTick !== -1) {
+          idx = closeTick + ticks;
+          continue;
+        }
+      }
+      if (text.startsWith(delim, idx)) {
+        const prev = idx > 0 ? text[idx - 1] : "";
+        const next = idx + delim.length < text.length ? text[idx + delim.length] : "";
+        if (delim[0] === "_" && /[a-zA-Z0-9]/.test(next)) {
+          idx += 1;
+          continue;
+        }
+        if (prev && !/\s/.test(prev)) {
+          // For single "*" or "_", avoid matching inside "**" / "__"
+          if (delim.length === 1 && (prev === delim || next === delim)) {
+            idx += 1;
+            continue;
+          }
+          // For "**bold *italic***", close the inner italic first before "**"
+          if (delim.length === 2 && next === delim[0] && text.slice(from, idx).includes(delim[0])) {
+            idx += 1;
+            continue;
+          }
+          return idx;
+        }
+      }
+      idx += 1;
+    }
+    return -1;
+  }
+
+  function findMarkdownLinkEnd(text, start) {
+    // Expects text[start] === "["
+    let depth = 0;
+    let i = start;
+    while (i < text.length) {
+      if (text[i] === "\\") {
+        i += 2;
+        continue;
+      }
+      if (text[i] === "[") depth++;
+      else if (text[i] === "]") {
+        depth--;
+        if (depth === 0) break;
+      }
+      i++;
+    }
+    if (i >= text.length || text[i + 1] !== "(") return null;
+    const labelEnd = i;
+    let j = i + 2;
+    let parens = 1;
+    while (j < text.length && parens > 0) {
+      if (text[j] === "\\") {
+        j += 2;
+        continue;
+      }
+      if (text[j] === "(") parens++;
+      else if (text[j] === ")") parens--;
+      j++;
+    }
+    if (parens !== 0) return null;
+    return {
+      label: text.slice(start + 1, labelEnd),
+      url: text.slice(labelEnd + 2, j - 1),
+      end: j,
+    };
+  }
+
+  function tokenizeMarkdownInline(text, callbacks) {
+    const src = String(text || "");
+    let i = 0;
+    let buf = "";
+    const flush = () => {
+      if (buf) {
+        callbacks.text(buf);
+        buf = "";
+      }
+    };
+
+    while (i < src.length) {
+      const ch = src[i];
+
+      // Backslash escape
+      if (ch === "\\" && i + 1 < src.length && /[\\*_`#\[\]()~>+\-.!]/.test(src[i + 1])) {
+        flush();
+        callbacks.escape(src[i + 1]);
+        i += 2;
+        continue;
+      }
+
+      // Inline code span (`...` or ``...``)
+      if (ch === "`") {
+        let ticks = 0;
+        while (i + ticks < src.length && src[i + ticks] === "`") ticks++;
+        const fence = "`".repeat(ticks);
+        const close = src.indexOf(fence, i + ticks);
+        if (close !== -1 && close > i + ticks) {
+          flush();
+          callbacks.code(fence, src.slice(i + ticks, close));
+          i = close + ticks;
+          continue;
+        }
+        buf += fence;
+        i += ticks;
+        continue;
+      }
+
+      // Markdown link [label](url)
+      if (ch === "[") {
+        const parsed = findMarkdownLinkEnd(src, i);
+        if (parsed) {
+          flush();
+          callbacks.link(parsed.label, parsed.url);
+          i = parsed.end;
+          continue;
+        }
+      }
+
+      // Autolink https://... or http://...
+      if (ch === "h" && (src.startsWith("https://", i) || src.startsWith("http://", i))) {
+        const prev = i > 0 ? src[i - 1] : "";
+        if (!prev || /[\s(<>"']/.test(prev)) {
+          const rest = src.slice(i);
+          const m = rest.match(/^https?:\/\/[^\s<>"']+/);
+          if (m) {
+            const { url, trail } = trimAutolinkTrailing(m[0]);
+            if (url.length > 8) {
+              flush();
+              callbacks.autolink(url);
+              if (trail) buf += trail;
+              i += m[0].length;
+              continue;
+            }
+          }
+        }
+      }
+
+      // Strong + Em (***...*** or ___...___)
+      if ((src.startsWith("***", i) || src.startsWith("___", i))) {
+        const delim = src.slice(i, i + 3);
+        const prev = i > 0 ? src[i - 1] : "";
+        const next = src[i + 3] || "";
+        const okStart = next && !/\s/.test(next) && (delim[0] !== "_" || !/[a-zA-Z0-9]/.test(prev));
+        if (okStart) {
+          const close = findClosingDelim(src, i + 3, delim);
+          if (close > i + 3) {
+            flush();
+            callbacks.boldItalic(delim, src.slice(i + 3, close));
+            i = close + 3;
+            continue;
+          }
+        }
+      }
+
+      // Strong (**...** or __...__)
+      if (src.startsWith("**", i) || src.startsWith("__", i)) {
+        const delim = src.slice(i, i + 2);
+        const prev = i > 0 ? src[i - 1] : "";
+        const next = src[i + 2] || "";
+        const okStart = next && !/\s/.test(next) && (delim[0] !== "_" || !/[a-zA-Z0-9]/.test(prev));
+        if (okStart) {
+          const close = findClosingDelim(src, i + 2, delim);
+          if (close > i + 2) {
+            flush();
+            callbacks.bold(delim, src.slice(i + 2, close));
+            i = close + 2;
+            continue;
+          }
+        }
+      }
+
+      // Strikethrough (~~...~~)
+      if (src.startsWith("~~", i)) {
+        const next = src[i + 2] || "";
+        if (next && !/\s/.test(next)) {
+          const close = findClosingDelim(src, i + 2, "~~");
+          if (close > i + 2) {
+            flush();
+            callbacks.strike("~~", src.slice(i + 2, close));
+            i = close + 2;
+            continue;
+          }
+        }
+      }
+
+      // Emphasis (*...* or _..._)
+      if (ch === "*" || ch === "_") {
+        const prev = i > 0 ? src[i - 1] : "";
+        const next = src[i + 1] || "";
+        const okStart = next && !/\s/.test(next) && next !== ch && (ch !== "_" || !/[a-zA-Z0-9]/.test(prev));
+        if (okStart) {
+          const close = findClosingDelim(src, i + 1, ch);
+          if (close > i + 1) {
+            flush();
+            callbacks.italic(ch, src.slice(i + 1, close));
+            i = close + 1;
+            continue;
+          }
+        }
+      }
+
+      buf += ch;
+      i += 1;
+    }
+
+    flush();
+  }
+
+  function appendMarkdownInline(parent, text) {
+    tokenizeMarkdownInline(text, {
+      text: (t) => parent.appendChild(document.createTextNode(t)),
+      escape: (ch) => parent.appendChild(document.createTextNode(ch)),
+      code: (_fence, body) => parent.appendChild(h("code", { className: "md-inline-code" }, body)),
+      link: (label, rawUrl) => {
+        const safe = safeHttpUrl(rawUrl.trim());
+        if (!safe) {
+          parent.appendChild(document.createTextNode(`[${label}](${rawUrl})`));
+          return;
+        }
+        const a = h("a", {
+          href: safe,
+          className: "md-link",
+          target: "_blank",
+          rel: "noopener noreferrer",
+          title: safe,
+        });
+        appendMarkdownInline(a, label);
+        parent.appendChild(a);
+      },
+      autolink: (rawUrl) => {
+        const safe = safeHttpUrl(rawUrl);
+        if (!safe) {
+          parent.appendChild(document.createTextNode(rawUrl));
+          return;
+        }
+        parent.appendChild(h("a", {
+          href: safe,
+          className: "md-link",
+          target: "_blank",
+          rel: "noopener noreferrer",
+          title: safe,
+        }, rawUrl));
+      },
+      boldItalic: (_delim, inner) => {
+        const em = h("em");
+        appendMarkdownInline(em, inner);
+        parent.appendChild(h("strong", {}, [em]));
+      },
+      bold: (_delim, inner) => {
+        const strong = h("strong");
+        appendMarkdownInline(strong, inner);
+        parent.appendChild(strong);
+      },
+      italic: (_delim, inner) => {
+        const em = h("em");
+        appendMarkdownInline(em, inner);
+        parent.appendChild(em);
+      },
+      strike: (_delim, inner) => {
+        const del = h("del");
+        appendMarkdownInline(del, inner);
+        parent.appendChild(del);
+      },
+    });
+  }
+
+  function matchListItem(line) {
+    const u = line.match(/^(\s*)([-*+])\s+(.*)$/);
+    if (u) {
+      const indent = u[1].replace(/\t/g, "  ").length;
+      const task = u[3].match(/^\[([ xX])\]\s+(.*)$/);
+      if (task) {
+        return {
+          kind: "ul",
+          indent,
+          isTask: true,
+          checked: task[1].toLowerCase() === "x",
+          content: task[2],
+        };
+      }
+      return { kind: "ul", indent, isTask: false, checked: false, content: u[3] };
+    }
+    const o = line.match(/^(\s*)(\d+)\.\s+(.*)$/);
+    if (o) {
+      return {
+        kind: "ol",
+        indent: o[1].replace(/\t/g, "  ").length,
+        isTask: false,
+        checked: false,
+        content: o[3],
+      };
+    }
+    return null;
+  }
+
+  function isMarkdownHr(line) {
+    return /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line);
+  }
+
+  function renderMarkdownBlocks(container, raw) {
+    const lines = String(raw || "").replace(/\r\n?/g, "\n").split("\n");
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+
+      if (!line.trim()) {
+        i++;
+        continue;
+      }
+
+      // Fenced code block
+      const fenceMatch = line.match(/^\s*```([\w+-]*)\s*$/);
+      if (fenceMatch) {
+        const lang = fenceMatch[1] || "";
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        if (i < lines.length) i++;
+        const pre = h("pre", { className: "md-codeblock" }, [
+          lang ? h("span", { className: "md-code-lang" }, lang) : null,
+          h("code", {}, codeLines.join("\n")),
+        ]);
+        container.appendChild(pre);
+        continue;
+      }
+
+      // Horizontal rule
+      if (isMarkdownHr(line)) {
+        container.appendChild(h("hr", { className: "md-hr" }));
+        i++;
+        continue;
+      }
+
+      // ATX heading
+      const headingMatch = line.match(/^(#{1,6})\s+(.+?)(?:\s+#+)?$/);
+      if (headingMatch) {
+        const level = headingMatch[1].length;
+        const el = h(`h${level}`, { className: `md-h md-h${level}` });
+        appendMarkdownInline(el, headingMatch[2]);
+        container.appendChild(el);
+        i++;
+        continue;
+      }
+
+      // Blockquote
+      if (/^\s{0,3}>(?:\s?|$)/.test(line)) {
+        const quoteLines = [];
+        while (i < lines.length && /^\s{0,3}>(?:\s?|$)/.test(lines[i])) {
+          quoteLines.push(lines[i].replace(/^\s{0,3}>\s?/, ""));
+          i++;
+        }
+        const bq = h("blockquote", { className: "md-blockquote" });
+        renderMarkdownBlocks(bq, quoteLines.join("\n"));
+        container.appendChild(bq);
+        continue;
+      }
+
+      // Lists (ordered, unordered, task checklists with nesting)
+      const firstList = matchListItem(line);
+      if (firstList) {
+        const stack = [];
+        const root = h(firstList.kind, { className: firstList.kind === "ol" ? "md-ol" : "md-ul" });
+        stack.push({ indent: firstList.indent, el: root, kind: firstList.kind });
+        container.appendChild(root);
+
+        while (i < lines.length) {
+          const item = matchListItem(lines[i]);
+          if (!item) break;
+
+          while (stack.length > 1 && item.indent < stack[stack.length - 1].indent) {
+            stack.pop();
+          }
+
+          let current = stack[stack.length - 1];
+          if (item.indent > current.indent) {
+            const parentLi = current.el.lastElementChild;
+            if (parentLi) {
+              const nested = h(item.kind, { className: item.kind === "ol" ? "md-ol" : "md-ul" });
+              parentLi.appendChild(nested);
+              current = { indent: item.indent, el: nested, kind: item.kind };
+              stack.push(current);
+            }
+          } else if (item.kind !== current.kind && stack.length === 1) {
+            break;
+          }
+
+          const li = h("li", {
+            className: item.isTask ? `md-task-item${item.checked ? " is-checked" : ""}` : "md-li",
+          });
+          if (item.isTask) {
+            li.appendChild(h("input", {
+              type: "checkbox",
+              className: "md-checkbox",
+              checked: item.checked,
+              disabled: true,
+              "aria-label": item.checked ? "Completed task" : "Incomplete task",
+            }));
+            const span = h("span", { className: "md-task-text" });
+            appendMarkdownInline(span, item.content);
+            li.appendChild(span);
+          } else {
+            appendMarkdownInline(li, item.content);
+          }
+          current.el.appendChild(li);
+          i++;
+        }
+        continue;
+      }
+
+      // Paragraph (preserve single newlines as <br>)
+      const paraLines = [];
+      while (i < lines.length) {
+        const cur = lines[i];
+        if (
+          !cur.trim() ||
+          /^\s*```/.test(cur) ||
+          isMarkdownHr(cur) ||
+          /^#{1,6}\s+/.test(cur) ||
+          /^\s{0,3}>(?:\s?|$)/.test(cur) ||
+          matchListItem(cur)
+        ) {
+          break;
+        }
+        paraLines.push(cur);
+        i++;
+      }
+      const p = h("p", { className: "md-p" });
+      paraLines.forEach((pl, idx) => {
+        if (idx > 0) p.appendChild(document.createElement("br"));
+        appendMarkdownInline(p, pl);
+      });
+      container.appendChild(p);
+    }
+  }
+
+  function renderMarkdown(raw) {
+    const frag = document.createDocumentFragment();
+    renderMarkdownBlocks(frag, raw);
+    return frag;
+  }
+
+  function highlightMarkdownInlineHtml(text) {
+    let out = "";
+    tokenizeMarkdownInline(text, {
+      text: (t) => { out += escapeHtmlText(t); },
+      escape: (ch) => {
+        out += `<span class="md-tok-mark">\\</span><span class="md-tok-esc">${escapeHtmlText(ch)}</span>`;
+      },
+      code: (fence, body) => {
+        const f = escapeHtmlText(fence);
+        out += `<span class="md-tok-code"><span class="md-tok-mark">${f}</span>${escapeHtmlText(body)}<span class="md-tok-mark">${f}</span></span>`;
+      },
+      link: (label, url) => {
+        out += `<span class="md-tok-mark">[</span><span class="md-tok-link">${highlightMarkdownInlineHtml(label)}</span><span class="md-tok-mark">](</span><span class="md-tok-url">${escapeHtmlText(url)}</span><span class="md-tok-mark">)</span>`;
+      },
+      autolink: (url) => {
+        out += `<span class="md-tok-url">${escapeHtmlText(url)}</span>`;
+      },
+      boldItalic: (delim, inner) => {
+        const d = escapeHtmlText(delim);
+        out += `<span class="md-tok-mark">${d}</span><span class="md-tok-bold md-tok-italic">${highlightMarkdownInlineHtml(inner)}</span><span class="md-tok-mark">${d}</span>`;
+      },
+      bold: (delim, inner) => {
+        const d = escapeHtmlText(delim);
+        out += `<span class="md-tok-mark">${d}</span><span class="md-tok-bold">${highlightMarkdownInlineHtml(inner)}</span><span class="md-tok-mark">${d}</span>`;
+      },
+      italic: (delim, inner) => {
+        const d = escapeHtmlText(delim);
+        out += `<span class="md-tok-mark">${d}</span><span class="md-tok-italic">${highlightMarkdownInlineHtml(inner)}</span><span class="md-tok-mark">${d}</span>`;
+      },
+      strike: (delim, inner) => {
+        const d = escapeHtmlText(delim);
+        out += `<span class="md-tok-mark">${d}</span><span class="md-tok-strike">${highlightMarkdownInlineHtml(inner)}</span><span class="md-tok-mark">${d}</span>`;
+      },
+    });
+    return out;
+  }
+
+  function computeEditorLineBlocks(lines) {
+    const blocks = [];
+    let inFence = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^\s*```[\w+-]*\s*$/.test(line)) {
+        inFence = !inFence;
+        blocks.push({
+          className: "md-line md-line-code md-line-fence",
+          html: `<span class="md-tok-mark">${escapeHtmlText(line)}</span>`,
+        });
+        continue;
+      }
+      if (inFence) {
+        blocks.push({
+          className: "md-line md-line-code",
+          html: line ? escapeHtmlText(line) : "<br>",
+        });
+        continue;
+      }
+      if (line === "") {
+        blocks.push({ className: "md-line", html: "<br>" });
+        continue;
+      }
+      if (isMarkdownHr(line)) {
+        blocks.push({
+          className: "md-line md-line-hr",
+          html: `<span class="md-tok-mark md-tok-hr">${escapeHtmlText(line)}</span>`,
+        });
+        continue;
+      }
+      const hm = line.match(/^(#{1,6})(\s+)(.*)$/);
+      if (hm) {
+        const level = hm[1].length;
+        blocks.push({
+          className: `md-line md-line-h md-line-h${level}`,
+          html: `<span class="md-tok-mark md-tok-hmark">${escapeHtmlText(hm[1] + hm[2])}</span>${highlightMarkdownInlineHtml(hm[3])}`,
+        });
+        continue;
+      }
+      const qm = line.match(/^(\s{0,3}>\s?)(.*)$/);
+      if (qm) {
+        blocks.push({
+          className: "md-line md-line-quote",
+          html: `<span class="md-tok-mark md-tok-qmark">${escapeHtmlText(qm[1])}</span>${highlightMarkdownInlineHtml(qm[2])}`,
+        });
+        continue;
+      }
+      const tm = line.match(/^(\s*)([-*+])(\s+)(\[[ xX]\])(\s*)(.*)$/);
+      if (tm) {
+        const checked = tm[4][1].toLowerCase() === "x";
+        blocks.push({
+          className: `md-line md-line-list md-line-task${checked ? " is-checked" : ""}`,
+          html: `${escapeHtmlText(tm[1])}<span class="md-tok-mark md-tok-bullet">${escapeHtmlText(tm[2])}</span>${escapeHtmlText(tm[3])}<span class="md-tok-check${checked ? " is-checked" : ""}">${escapeHtmlText(tm[4])}</span>${escapeHtmlText(tm[5])}<span class="md-task-live">${highlightMarkdownInlineHtml(tm[6])}</span>`,
+        });
+        continue;
+      }
+      const um = line.match(/^(\s*)([-*+])(\s+)(.*)$/);
+      if (um) {
+        blocks.push({
+          className: "md-line md-line-list",
+          html: `${escapeHtmlText(um[1])}<span class="md-tok-mark md-tok-bullet">${escapeHtmlText(um[2])}</span>${escapeHtmlText(um[3])}${highlightMarkdownInlineHtml(um[4])}`,
+        });
+        continue;
+      }
+      const om = line.match(/^(\s*)(\d+\.)(\s+)(.*)$/);
+      if (om) {
+        blocks.push({
+          className: "md-line md-line-list",
+          html: `${escapeHtmlText(om[1])}<span class="md-tok-mark md-tok-bullet">${escapeHtmlText(om[2])}</span>${escapeHtmlText(om[3])}${highlightMarkdownInlineHtml(om[4])}`,
+        });
+        continue;
+      }
+      blocks.push({
+        className: "md-line",
+        html: highlightMarkdownInlineHtml(line),
+      });
+    }
+    return blocks;
+  }
+
+  function createMarkdownEditor({ value = "", placeholder = "Write notes in Markdown… (**bold**, _italic_, ## heading, - list, `code`)", label = "Personal Notes" } = {}) {
+    const initial = String(value || "").replace(/\r\n?/g, "\n");
+    let composing = false;
+    let isPreview = false;
+    let currentValue = initial;
+
+    // Undo / redo history of { value, start, end }
+    const history = [{ value: initial, start: initial.length, end: initial.length }];
+    let historyIdx = 0;
+    let historyTimer = null;
+
+    const surface = h("div", {
+      className: "md-editor-surface",
+      contenteditable: "true",
+      role: "textbox",
+      "aria-multiline": "true",
+      "aria-label": label,
+      "data-placeholder": placeholder,
+      spellcheck: "true",
+    });
+
+    const preview = h("div", {
+      className: "md-editor-preview modal-notes-body",
+      hidden: true,
+    });
+
+    const readDomState = () => {
+      const sel = window.getSelection();
+      const hasSel = sel && sel.rangeCount > 0 && surface.contains(sel.anchorNode) && surface.contains(sel.focusNode);
+      const anchorNode = hasSel ? sel.anchorNode : null;
+      const anchorOffset = hasSel ? sel.anchorOffset : 0;
+      const focusNode = hasSel ? sel.focusNode : null;
+      const focusOffset = hasSel ? sel.focusOffset : 0;
+
+      let text = "";
+      let aPos = null;
+      let fPos = null;
+
+      const checkBoundary = (node, offset) => {
+        if (hasSel && node === anchorNode && offset === anchorOffset) aPos = text.length;
+        if (hasSel && node === focusNode && offset === focusOffset) fPos = text.length;
+      };
+
+      const walkChildren = (el, isTop) => {
+        const kids = el.childNodes;
+        for (let i = 0; i < kids.length; i++) {
+          checkBoundary(el, i);
+          const child = kids[i];
+          if (child.nodeType === 3) {
+            const len = child.nodeValue.length;
+            if (hasSel && child === anchorNode) aPos = text.length + Math.min(anchorOffset, len);
+            if (hasSel && child === focusNode) fPos = text.length + Math.min(focusOffset, len);
+            text += child.nodeValue;
+          } else if (child.nodeType === 1) {
+            const tag = child.tagName;
+            if (tag === "BR") {
+              // Ignore trailing placeholder <br> inside an otherwise empty line block
+              const isEmptyLineBr = !isTop && el.childNodes.length === 1;
+              if (!isEmptyLineBr) text += "\n";
+            } else if (isTop && (tag === "DIV" || tag === "P" || tag === "H1" || tag === "H2" || tag === "H3" || tag === "H4" || tag === "H5" || tag === "H6" || tag === "LI" || tag === "BLOCKQUOTE" || tag === "PRE")) {
+              if (i > 0) text += "\n";
+              walkChildren(child, false);
+            } else if (!isTop && (tag === "DIV" || tag === "P")) {
+              text += "\n";
+              walkChildren(child, false);
+            } else {
+              walkChildren(child, false);
+            }
+          }
+        }
+        checkBoundary(el, kids.length);
+      };
+
+      walkChildren(surface, true);
+
+      // Normalize NBSP that browsers sometimes insert inside contenteditable
+      text = text.replace(/\u00a0/g, " ");
+      const start = aPos !== null && fPos !== null ? Math.min(aPos, fPos) : text.length;
+      const end = aPos !== null && fPos !== null ? Math.max(aPos, fPos) : start;
+      return { value: text, start, end, hasSel };
+    };
+
+    const resolveOffset = (targetOffset) => {
+      const children = surface.children;
+      if (children.length === 0) return { node: surface, offset: 0 };
+      let remaining = Math.max(0, targetOffset);
+      for (let i = 0; i < children.length; i++) {
+        const lineEl = children[i];
+        const lineLen = lineEl.textContent.length;
+        if (remaining <= lineLen || i === children.length - 1) {
+          if (lineLen === 0) return { node: lineEl, offset: 0 };
+          const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+          let cur;
+          while ((cur = walker.nextNode())) {
+            if (remaining <= cur.nodeValue.length) {
+              return { node: cur, offset: remaining };
+            }
+            remaining -= cur.nodeValue.length;
+          }
+          return { node: lineEl, offset: lineEl.childNodes.length };
+        }
+        remaining -= lineLen + 1; // +1 for newline between line blocks
+      }
+      const last = children[children.length - 1];
+      return { node: last, offset: last.childNodes.length };
+    };
+
+    const setSelectionOffsets = (start, end = start) => {
+      const sel = window.getSelection();
+      if (!sel) return;
+      const a = resolveOffset(start);
+      const b = resolveOffset(end);
+      const range = document.createRange();
+      range.setStart(a.node, a.offset);
+      range.setEnd(b.node, b.offset);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    };
+
+    const syncSurface = (valueText, restoreRange = null) => {
+      const normalized = String(valueText || "").replace(/\r\n?/g, "\n");
+      const lines = normalized.split("\n");
+      const blocks = computeEditorLineBlocks(lines);
+      currentValue = normalized;
+
+      const needsFullRebuild =
+        surface.children.length !== blocks.length ||
+        Array.from(surface.childNodes).some((n) => n.nodeType !== 1 || n.tagName !== "DIV");
+
+      let changed = false;
+      if (needsFullRebuild) {
+        surface.innerHTML = "";
+        for (const blk of blocks) {
+          const div = document.createElement("div");
+          div.className = blk.className;
+          div.innerHTML = blk.html;
+          surface.appendChild(div);
+        }
+        changed = true;
+      } else {
+        for (let i = 0; i < blocks.length; i++) {
+          const div = surface.children[i];
+          const blk = blocks[i];
+          if (div.className !== blk.className) {
+            div.className = blk.className;
+            changed = true;
+          }
+          if (div.innerHTML !== blk.html) {
+            div.innerHTML = blk.html;
+            changed = true;
+          }
+        }
+      }
+
+      surface.dataset.empty = normalized === "" ? "true" : "false";
+      if (restoreRange && changed) {
+        setSelectionOffsets(restoreRange.start, restoreRange.end);
+      }
+      if (isPreview) {
+        preview.innerHTML = "";
+        if (normalized.trim()) preview.appendChild(renderMarkdown(normalized));
+        else preview.appendChild(h("span", { className: "md-preview-empty" }, "Nothing to preview yet."));
+      }
+    };
+
+    const pushHistory = (snapshot, immediate = false) => {
+      const commit = () => {
+        const last = history[historyIdx];
+        if (last && last.value === snapshot.value) return;
+        history.splice(historyIdx + 1);
+        history.push(snapshot);
+        if (history.length > 100) history.shift();
+        historyIdx = history.length - 1;
+      };
+      clearTimeout(historyTimer);
+      if (immediate) commit();
+      else historyTimer = setTimeout(commit, 260);
+    };
+
+    const applyEdit = (nextValue, nextStart, nextEnd = nextStart, { immediateHistory = true } = {}) => {
+      syncSurface(nextValue, { start: nextStart, end: nextEnd });
+      setSelectionOffsets(nextStart, nextEnd);
+      surface.focus();
+      pushHistory({ value: nextValue, start: nextStart, end: nextEnd }, immediateHistory);
+    };
+
+    const wrapSelection = (before, after = before, placeholderText = "") => {
+      const st = isPreview ? { value: currentValue, start: currentValue.length, end: currentValue.length } : readDomState();
+      if (isPreview) setMode(false);
+      const { value: val, start, end } = st;
+      const selected = val.slice(start, end);
+      // Toggle off if already wrapped right around selection
+      if (val.slice(Math.max(0, start - before.length), start) === before && val.slice(end, end + after.length) === after) {
+        const next = val.slice(0, start - before.length) + selected + val.slice(end + after.length);
+        applyEdit(next, start - before.length, end - before.length);
+        return;
+      }
+      const inner = selected || placeholderText;
+      const next = val.slice(0, start) + before + inner + after + val.slice(end);
+      applyEdit(next, start + before.length, start + before.length + inner.length);
+    };
+
+    const toggleLinePrefix = (prefix, { cycleHeading = false } = {}) => {
+      if (isPreview) setMode(false);
+      const { value: val, start, end } = readDomState();
+      const lineStart = val.lastIndexOf("\n", start - 1) + 1;
+      const nextNl = val.indexOf("\n", end);
+      const lineEnd = nextNl === -1 ? val.length : nextNl;
+      const block = val.slice(lineStart, lineEnd);
+      const lines = block.split("\n");
+      let deltaFirst = 0;
+      let deltaTotal = 0;
+      const updated = lines.map((line, idx) => {
+        let nextLine;
+        if (cycleHeading) {
+          const hm = line.match(/^(#{1,3})\s+/);
+          if (!hm) nextLine = `## ${line}`;
+          else if (hm[1] === "##") nextLine = `### ${line.slice(hm[0].length)}`;
+          else if (hm[1] === "###") nextLine = `# ${line.slice(hm[0].length)}`;
+          else nextLine = line.slice(hm[0].length);
+        } else if (line.startsWith(prefix)) {
+          nextLine = line.slice(prefix.length);
+        } else {
+          nextLine = prefix + line;
+        }
+        const diff = nextLine.length - line.length;
+        if (idx === 0) deltaFirst = diff;
+        deltaTotal += diff;
+        return nextLine;
+      });
+      const nextVal = val.slice(0, lineStart) + updated.join("\n") + val.slice(lineEnd);
+      const nextStart = Math.max(lineStart, start + deltaFirst);
+      const nextEnd = Math.max(nextStart, end + deltaTotal);
+      applyEdit(nextVal, nextStart, nextEnd);
+    };
+
+    const handleUndoRedo = (redo) => {
+      clearTimeout(historyTimer);
+      const targetIdx = redo ? historyIdx + 1 : historyIdx - 1;
+      if (targetIdx < 0 || targetIdx >= history.length) return;
+      historyIdx = targetIdx;
+      const snap = history[historyIdx];
+      syncSurface(snap.value, { start: snap.start, end: snap.end });
+      setSelectionOffsets(snap.start, snap.end);
+    };
+
+    surface.addEventListener("compositionstart", () => { composing = true; });
+    surface.addEventListener("compositionend", () => {
+      composing = false;
+      const st = readDomState();
+      syncSurface(st.value, st.hasSel ? { start: st.start, end: st.end } : null);
+      pushHistory({ value: st.value, start: st.start, end: st.end });
+    });
+
+    surface.addEventListener("input", (e) => {
+      if (composing || e.isComposing) return;
+      const st = readDomState();
+      syncSurface(st.value, st.hasSel ? { start: st.start, end: st.end } : null);
+      pushHistory({ value: st.value, start: st.start, end: st.end });
+    });
+
+    surface.addEventListener("paste", (e) => {
+      e.preventDefault();
+      const pasted = (e.clipboardData?.getData("text/plain") || "").replace(/\r\n?/g, "\n");
+      const st = readDomState();
+      const next = st.value.slice(0, st.start) + pasted + st.value.slice(st.end);
+      const caret = st.start + pasted.length;
+      applyEdit(next, caret, caret);
+    });
+
+    surface.addEventListener("keydown", (e) => {
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+
+      if (mod && key === "z") {
+        e.preventDefault();
+        handleUndoRedo(e.shiftKey);
+        return;
+      }
+      if (e.ctrlKey && !e.metaKey && key === "y") {
+        e.preventDefault();
+        handleUndoRedo(true);
+        return;
+      }
+      if (mod && key === "b") {
+        e.preventDefault();
+        wrapSelection("**", "**", "bold");
+        return;
+      }
+      if (mod && key === "i") {
+        e.preventDefault();
+        wrapSelection("_", "_", "italic");
+        return;
+      }
+      if (mod && key === "e") {
+        e.preventDefault();
+        wrapSelection("`", "`", "code");
+        return;
+      }
+
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const st = readDomState();
+        const lineStart = st.value.lastIndexOf("\n", st.start - 1) + 1;
+        const nextNl = st.value.indexOf("\n", st.end);
+        const lineEnd = nextNl === -1 ? st.value.length : nextNl;
+        const block = st.value.slice(lineStart, lineEnd);
+        const lines = block.split("\n");
+        let deltaFirst = 0;
+        let deltaTotal = 0;
+        const nextLines = lines.map((l, idx) => {
+          const nl = e.shiftKey ? l.replace(/^ {1,2}/, "") : `  ${l}`;
+          const diff = nl.length - l.length;
+          if (idx === 0) deltaFirst = diff;
+          deltaTotal += diff;
+          return nl;
+        });
+        const nextVal = st.value.slice(0, lineStart) + nextLines.join("\n") + st.value.slice(lineEnd);
+        applyEdit(nextVal, Math.max(lineStart, st.start + deltaFirst), Math.max(lineStart, st.end + deltaTotal));
+        return;
+      }
+
+      if (e.key === "Enter" && !e.isComposing && !composing && !mod && !e.shiftKey) {
+        const st = readDomState();
+        const lineStart = st.value.lastIndexOf("\n", st.start - 1) + 1;
+        const curLineBefore = st.value.slice(lineStart, st.start);
+        const lineEndRaw = st.value.indexOf("\n", st.end);
+        const lineEnd = lineEndRaw === -1 ? st.value.length : lineEndRaw;
+        const curLineFull = st.value.slice(lineStart, lineEnd);
+
+        // Auto-continue task / bullet / ordered / quote lines
+        const contMatch =
+          curLineBefore.match(/^(\s*)([-*+]\s+\[[ xX]\]\s+)(.*)$/) ||
+          curLineBefore.match(/^(\s*)([-*+]\s+)(.*)$/) ||
+          curLineBefore.match(/^(\s*)(\d+\.\s+)(.*)$/) ||
+          curLineBefore.match(/^(\s{0,3})(>\s+)(.*)$/);
+
+        e.preventDefault();
+        if (contMatch && st.start === st.end) {
+          const indent = contMatch[1];
+          const marker = contMatch[2];
+          const restBefore = contMatch[3];
+          // Empty marker line → exit list/quote cleanly
+          if (!restBefore.trim() && curLineFull.trim() === marker.trim()) {
+            const nextVal = st.value.slice(0, lineStart) + st.value.slice(lineEnd);
+            applyEdit(nextVal, lineStart, lineStart);
+            return;
+          }
+          let nextMarker = marker;
+          if (/\[[ xX]\]/.test(marker)) nextMarker = marker.replace(/\[[ xX]\]/, "[ ]");
+          else if (/^\d+\./.test(marker)) nextMarker = `${parseInt(marker, 10) + 1}. `;
+          const ins = `\n${indent}${nextMarker}`;
+          const nextVal = st.value.slice(0, st.start) + ins + st.value.slice(st.end);
+          applyEdit(nextVal, st.start + ins.length, st.start + ins.length);
+          return;
+        }
+
+        const nextVal = st.value.slice(0, st.start) + "\n" + st.value.slice(st.end);
+        applyEdit(nextVal, st.start + 1, st.start + 1);
+      }
+    });
+
+    const writeTab = h("button", {
+      type: "button",
+      className: "md-mode-btn active",
+      onClick: () => setMode(false),
+    }, "Write");
+    const previewTab = h("button", {
+      type: "button",
+      className: "md-mode-btn",
+      onClick: () => setMode(true),
+    }, "Preview");
+
+    const mkTool = (text, title, onClick, cls = "") =>
+      h("button", {
+        type: "button",
+        className: `md-tool-btn${cls ? ` ${cls}` : ""}`,
+        title,
+        onMousedown: (e) => e.preventDefault(),
+        onClick,
+      }, text);
+
+    const toolGroup = h("div", { className: "md-tool-group" }, [
+      mkTool("H", "Cycle heading (# / ## / ###)", () => toggleLinePrefix("", { cycleHeading: true }), "is-heading"),
+      mkTool("B", "Bold (⌘B)", () => wrapSelection("**", "**", "bold"), "is-bold"),
+      mkTool("I", "Italic (⌘I)", () => wrapSelection("_", "_", "italic"), "is-italic"),
+      mkTool("</>", "Inline code (⌘E)", () => wrapSelection("`", "`", "code"), "is-mono"),
+      mkTool("•", "Bullet list", () => toggleLinePrefix("- "), "is-symbol"),
+      mkTool("☐", "Checklist", () => toggleLinePrefix("- [ ] "), "is-symbol"),
+      mkTool("❝", "Quote", () => toggleLinePrefix("> "), "is-symbol"),
+    ]);
+
+    const setMode = (previewOn) => {
+      isPreview = Boolean(previewOn);
+      writeTab.classList.toggle("active", !isPreview);
+      previewTab.classList.toggle("active", isPreview);
+      surface.hidden = isPreview;
+      preview.hidden = !isPreview;
+      toolGroup.hidden = isPreview;
+      if (isPreview) {
+        preview.innerHTML = "";
+        if (currentValue.trim()) preview.appendChild(renderMarkdown(currentValue));
+        else preview.appendChild(h("span", { className: "md-preview-empty" }, "Nothing to preview yet."));
+      } else {
+        surface.focus();
+      }
+    };
+
+    const toolbar = h("div", { className: "md-editor-toolbar" }, [
+      toolGroup,
+      h("div", { className: "md-mode-switch", role: "group", "aria-label": "Editor mode" }, [
+        writeTab,
+        previewTab,
+      ]),
+    ]);
+
+    const el = h("div", { className: "md-editor" }, [toolbar, surface, preview]);
+
+    // Initialize formatted DOM
+    syncSurface(initial);
+
+    return {
+      el,
+      getValue: () => currentValue,
+      setValue: (v) => {
+        const clean = String(v || "").replace(/\r\n?/g, "\n");
+        syncSurface(clean);
+        history.splice(0, history.length, { value: clean, start: clean.length, end: clean.length });
+        historyIdx = 0;
+      },
+      focus: () => {
+        if (isPreview) setMode(false);
+        surface.focus();
+      },
+    };
+  }
+
   function renderModalEditForm(item) {
     els.modalBody.className = "modal-body layout-wide";
     els.modalBody.innerHTML = "";
@@ -1953,7 +2997,10 @@
     const metaIn = h("input", { type: "text", value: item.meta || "" });
     const tagsIn = h("input", { type: "text", value: (item.tags || []).join(", "), placeholder: "comma-separated tags" });
     const summaryIn = h("textarea", {}, item.summary || "");
-    const notesIn = h("textarea", {}, item.notes || "");
+    const notesEditor = createMarkdownEditor({
+      value: item.notes || "",
+      label: "Personal Notes",
+    });
     const nsfwCheck = h("input", { type: "checkbox", checked: Boolean(item.nsfw) });
     const flowIn = item.type === "app" ? h("input", { type: "text", placeholder: "Input -> Core -> SQLite -> UI" }) : null;
     const stackIn = item.type === "app" ? h("input", { type: "text", placeholder: "Python,SQLite" }) : null;
@@ -2096,7 +3143,7 @@
           meta: metaIn.value.trim(),
           tags: tagsIn.value.split(",").map((s) => s.trim()).filter(Boolean),
           summary: summaryIn.value.trim(),
-          notes: notesIn.value.trim(),
+          notes: notesEditor.getValue().trim(),
           nsfw: nsfwCheck.checked,
         };
         if (flowIn && flowIn.value.trim()) body.flow = flowIn.value.trim();
@@ -2124,7 +3171,7 @@
         h("div", { className: "form-field" }, [h("label", {}, "Subtitle / Author"), metaIn]),
         h("div", { className: "form-field full" }, [h("label", {}, "Tags"), tagsIn]),
         h("div", { className: "form-field full" }, [h("label", {}, "Description"), summaryIn]),
-        h("div", { className: "form-field full" }, [h("label", {}, "Personal Notes"), notesIn]),
+        h("div", { className: "form-field full" }, [h("label", {}, "Personal Notes"), notesEditor.el]),
         flowIn ? h("div", { className: "form-field" }, [h("label", {}, "Diagram Flow"), flowIn]) : null,
         stackIn ? h("div", { className: "form-field" }, [h("label", {}, "Diagram Stack"), stackIn]) : null,
         h("div", { className: "form-field full" }, [
@@ -2253,7 +3300,7 @@
       item.notes
         ? h("div", { className: "modal-notes" }, [
             h("span", { className: "modal-notes-label" }, "Notes"),
-            item.notes,
+            h("div", { className: "modal-notes-body" }, [renderMarkdown(item.notes)]),
           ])
         : null,
       (item.tags || []).length > 0
@@ -2321,7 +3368,11 @@
     const dateIn = h("input", { type: "date", value: todayInputDate() });
     const folderIn = h("input", { type: "text", value: state.folder || "", placeholder: "Auto (e.g. Movies, Books, Videos/Tech)" });
     const tagsIn = h("input", { type: "text", placeholder: "sci-fi, rewatch" });
-    const notesIn = h("textarea", { placeholder: "Why are you saving this?" });
+    const notesEditor = createMarkdownEditor({
+      value: "",
+      placeholder: "Why are you saving this? (supports Markdown: **bold**, _italic_, ## heading, - list)",
+      label: "Notes",
+    });
     const linkPreview = h("span", { className: "link-preview-tag", hidden: true }, "");
     const extraLinkIn = h("input", {
       type: "url",
@@ -2365,7 +3416,7 @@
           extraLinkIn,
         ]),
         appExtras,
-        h("div", { className: "form-field full" }, [h("label", {}, "Notes"), notesIn]),
+        h("div", { className: "form-field full" }, [h("label", {}, "Notes"), notesEditor.el]),
       ])
     );
     els.addForm.appendChild(
@@ -2395,7 +3446,7 @@
         year: yearIn.value ? Number(yearIn.value) : undefined,
         folder: folderIn.value.trim() || undefined,
         tags: tagsIn.value.trim() || undefined,
-        notes: notesIn.value.trim() || undefined,
+        notes: notesEditor.getValue().trim() || undefined,
         flow: flowIn.value.trim() || undefined,
         stack: stackIn.value.trim() || undefined,
       };
@@ -2881,8 +3932,9 @@
     });
 
     document.addEventListener("keydown", (e) => {
-      const tag = (document.activeElement?.tagName || "").toLowerCase();
-      const inField = tag === "input" || tag === "textarea" || tag === "select";
+      const active = document.activeElement;
+      const tag = (active?.tagName || "").toLowerCase();
+      const inField = tag === "input" || tag === "textarea" || tag === "select" || Boolean(active?.isContentEditable);
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
         e.preventDefault();

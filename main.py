@@ -201,7 +201,6 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                     ("--status", "status"),
                     ("--meta", "meta"),
                     ("--summary", "summary"),
-                    ("--notes", "notes"),
                     ("--date", "date"),
                     ("--status-date", "status_date"),
                     ("--status-note", "status_note"),
@@ -214,6 +213,8 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                     val = body.get(key)
                     if val is not None and str(val).strip() != "":
                         argv += [flag, str(val).strip()]
+                if body.get("notes") is not None and str(body.get("notes")).strip() != "":
+                    argv.append(f"--notes={str(body.get('notes')).strip()}")
                 if body.get("year") not in (None, ""):
                     argv += ["--year", str(int(body["year"]))]
                 if body.get("rating") not in (None, ""):
@@ -546,7 +547,7 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                     argv += ["--summary", val] if val else ["--clear-summary"]
                 if "notes" in body:
                     val = str(body["notes"] or "").strip()
-                    argv += ["--notes", val] if val else ["--clear-notes"]
+                    argv.append(f"--notes={val}" if val else "--clear-notes")
                 if "year" in body:
                     if body["year"] in (None, ""):
                         argv.append("--clear-year")

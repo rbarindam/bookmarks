@@ -560,6 +560,28 @@ class ManageV2Tests(unittest.TestCase):
         self.assertEqual(preview["meta"], "Apple Music · Various Artists")
         self.assertEqual(preview["summary"], "Album · 2011 · 17 Songs · Bengali")
 
+    def test_markdown_notes_starting_with_dashes_roundtrip(self):
+        md_note = "- First item\n- [x] Done task\n\n## Heading\n\n**Bold** and _italic_ with `code`\n\n---"
+        code, res = self.run_cli([
+            "add",
+            "--title", "Markdown Note Movie",
+            "--type", "movie",
+            "--status", "wishlisted",
+            f"--notes={md_note}",
+        ])
+        self.assertEqual(code, 0)
+        item_id = res["id"]
+        data = json.loads(manage.ENTRIES_PATH.read_text(encoding="utf-8"))
+        item = next(it for it in data["items"] if it["id"] == item_id)
+        self.assertEqual(item["notes"], md_note)
+
+        updated_note = "---\n- Updated bullet\n> Quote line"
+        code, _ = self.run_cli(["edit", item_id, f"--notes={updated_note}"])
+        self.assertEqual(code, 0)
+        data = json.loads(manage.ENTRIES_PATH.read_text(encoding="utf-8"))
+        item = next(it for it in data["items"] if it["id"] == item_id)
+        self.assertEqual(item["notes"], updated_note)
+
 
 if __name__ == "__main__":
     unittest.main()
