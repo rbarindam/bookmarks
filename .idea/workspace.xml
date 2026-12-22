@@ -5,17 +5,12 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="no git commit on app exit,">
-      <change afterPath="$PROJECT_DIR$/.idea/bookmarks.iml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/inspectionProfiles/profiles_settings.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/misc.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/modules.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/vcs.xml" afterDir="false" />
+    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="markdown notes,">
+      <change beforePath="$PROJECT_DIR$/.idea/bookmarks.iml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/bookmarks.iml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/app.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/main.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/styles.css" beforeDir="false" afterPath="$PROJECT_DIR$/styles.css" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/tests/test_manage.py" beforeDir="false" afterPath="$PROJECT_DIR$/tests/test_manage.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/screenshots/bookmarks-book-details.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/screenshots/bookmarks-movie-details.png" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/screenshots/bookmarks-overview.png" beforeDir="false" />
     </list>
     <list id="008980b1-a976-431f-943c-2e0800df47b6" name="Project Locals" comment="" />
     <option name="SHOW_DIALOG" value="false" />
@@ -40,61 +35,61 @@
 }</component>
   <component name="NextEditCompletionFeaturesState">
     <decayedCancelled>
-      <entry key="MS100" value="1.0000004122434765" />
-      <entry key="MS500" value="1.0531826998690983" />
-      <entry key="S2" value="1.6195316122291152" />
-      <entry key="S5" value="2.6116276271682874" />
-      <entry key="S10" value="5.503634855553559" />
-      <entry key="S30" value="19.96762990891795" />
-      <entry key="S60" value="35.5307063168931" />
-      <entry key="M2" value="55.72304386740684" />
-      <entry key="M5" value="105.11967740162383" />
-      <entry key="M10" value="178.89634905520938" />
-      <entry key="M15" value="240.13623922421357" />
-      <entry key="M30" value="383.19122327312857" />
-      <entry key="H1" value="607.6711408063196" />
-      <entry key="H2" value="921.6901495210697" />
-      <entry key="H4" value="1232.492465076796" />
-      <entry key="D1" value="1652.113894210357" />
-      <entry key="W1" value="1745.6582335306753" />
+      <entry key="MS100" value="1.022579258743239" />
+      <entry key="MS500" value="1.99339728127933" />
+      <entry key="S2" value="4.957456740722526" />
+      <entry key="S5" value="8.470117924116092" />
+      <entry key="S10" value="12.516420731863644" />
+      <entry key="S30" value="25.652944436911874" />
+      <entry key="S60" value="44.19245571196419" />
+      <entry key="M2" value="66.9917288874434" />
+      <entry key="M5" value="93.93398311407144" />
+      <entry key="M10" value="132.13978765811854" />
+      <entry key="M15" value="179.48063389383145" />
+      <entry key="M30" value="322.35230805206083" />
+      <entry key="H1" value="564.548123159765" />
+      <entry key="H2" value="908.469799979635" />
+      <entry key="H4" value="1258.5186342631343" />
+      <entry key="D1" value="1745.8875916313566" />
+      <entry key="W1" value="1856.589914850354" />
     </decayedCancelled>
     <decayedSelected>
       <entry key="MS100" value="0.0" />
       <entry key="MS500" value="0.0" />
       <entry key="S2" value="0.0" />
       <entry key="S5" value="0.0" />
-      <entry key="S10" value="3.1996594923994147E-264" />
-      <entry key="S30" value="1.4880605334823366E-88" />
-      <entry key="S60" value="1.3468169309449048E-44" />
-      <entry key="M2" value="1.5894346459401132E-22" />
-      <entry key="M5" value="3.9994615297345165E-9" />
-      <entry key="M10" value="1.5416864309486387E-4" />
-      <entry key="M15" value="0.005925215240577994" />
-      <entry key="M30" value="0.271962510901454" />
-      <entry key="H1" value="2.05406776148794" />
-      <entry key="H2" value="5.839640084281592" />
-      <entry key="H4" value="9.934096074101172" />
-      <entry key="D1" value="15.537597449115719" />
-      <entry key="W1" value="16.782777970584508" />
+      <entry key="S10" value="3.14991030217983E-310" />
+      <entry key="S30" value="6.870980874180614E-104" />
+      <entry key="S60" value="2.8940607143147406E-52" />
+      <entry key="M2" value="2.329926444888129E-26" />
+      <entry key="M5" value="1.170688461370683E-10" />
+      <entry key="M10" value="2.6376426527169618E-5" />
+      <entry key="M15" value="0.001826069920051252" />
+      <entry key="M30" value="0.15097869870629796" />
+      <entry key="H1" value="1.5304462594332466" />
+      <entry key="H2" value="5.0406638914547734" />
+      <entry key="H4" value="9.229521488103469" />
+      <entry key="D1" value="15.34825491697984" />
+      <entry key="W1" value="16.75340759209914" />
     </decayedSelected>
     <decayedShown>
-      <entry key="MS100" value="0.9526384018035657" />
-      <entry key="MS500" value="1.043303468251997" />
-      <entry key="S2" value="1.6162497426144309" />
-      <entry key="S5" value="2.6050587273310013" />
-      <entry key="S10" value="5.488905305990835" />
-      <entry key="S30" value="19.951845409558697" />
-      <entry key="S60" value="35.51968424622531" />
-      <entry key="M2" value="55.71630983404144" />
-      <entry key="M5" value="105.11629790648492" />
-      <entry key="M10" value="178.89438052064074" />
-      <entry key="M15" value="240.1404803041494" />
-      <entry key="M30" value="383.46170662015766" />
-      <entry key="H1" value="609.7230955213288" />
-      <entry key="H2" value="927.5272977042547" />
-      <entry key="H4" value="1242.4245213675035" />
-      <entry key="D1" value="1667.6509665772346" />
-      <entry key="W1" value="1762.4409305379343" />
+      <entry key="MS100" value="0.9877250479614271" />
+      <entry key="MS500" value="1.9791152841462556" />
+      <entry key="S2" value="4.9485439817766474" />
+      <entry key="S5" value="8.46384691541163" />
+      <entry key="S10" value="12.51164253085814" />
+      <entry key="S30" value="25.649540291918917" />
+      <entry key="S60" value="44.18938982141447" />
+      <entry key="M2" value="66.9892880022452" />
+      <entry key="M5" value="93.93250387258922" />
+      <entry key="M10" value="132.13866706723533" />
+      <entry key="M15" value="179.48139506315812" />
+      <entry key="M30" value="322.50218028831887" />
+      <entry key="H1" value="566.0768491400589" />
+      <entry key="H2" value="913.5082391395907" />
+      <entry key="H4" value="1267.7462235448982" />
+      <entry key="D1" value="1761.235321653194" />
+      <entry key="W1" value="1873.3432407327275" />
     </decayedShown>
   </component>
   <component name="ProjectColorInfo">{
@@ -113,22 +108,22 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent"><![CDATA[{
-  "keyToString": {
-    "ASKED_SHARE_PROJECT_CONFIGURATION_FILES": "true",
-    "ModuleVcsDetector.initialDetectionPerformed": "true",
-    "RunOnceActivity.ShowReadmeOnStart": "true",
-    "RunOnceActivity.git.unshallow": "true",
-    "RunOnceActivity.typescript.service.memoryLimit.init": "true",
-    "SHARE_PROJECT_CONFIGURATION_FILES": "true",
-    "git-widget-placeholder": "main",
-    "last_opened_file_path": "/Users/rb.arindam/py-projects/bookmarks",
-    "node.js.detected.package.eslint": "true",
-    "node.js.selected.package.eslint": "(autodetect)",
-    "nodejs_package_manager_path": "npm",
-    "python.packages.toolwindow.project.migrated.to.right.top.v2": "true"
+  <component name="PropertiesComponent">{
+  &quot;keyToString&quot;: {
+    &quot;ASKED_SHARE_PROJECT_CONFIGURATION_FILES&quot;: &quot;true&quot;,
+    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.typescript.service.memoryLimit.init&quot;: &quot;true&quot;,
+    &quot;SHARE_PROJECT_CONFIGURATION_FILES&quot;: &quot;true&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;main&quot;,
+    &quot;last_opened_file_path&quot;: &quot;/Users/rb.arindam/py-projects/bookmarks&quot;,
+    &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
+    &quot;node.js.selected.package.eslint&quot;: &quot;(autodetect)&quot;,
+    &quot;nodejs_package_manager_path&quot;: &quot;npm&quot;,
+    &quot;python.packages.toolwindow.project.migrated.to.right.top.v2&quot;: &quot;true&quot;
   }
-}]]></component>
+}</component>
   <component name="RunManager">
     <configuration name="main" type="PythonConfigurationType" factoryName="Python" nameIsGenerated="true">
       <module name="long-bookmarks" />
@@ -291,7 +286,15 @@
       <option name="project" value="LOCAL" />
       <updated>1797866228202</updated>
     </task>
-    <option name="localTasksCounter" value="16" />
+    <task id="LOCAL-00016" summary="markdown notes,">
+      <option name="closed" value="true" />
+      <created>1797874026443</created>
+      <option name="number" value="00016" />
+      <option name="presentableId" value="LOCAL-00016" />
+      <option name="project" value="LOCAL" />
+      <updated>1797874026443</updated>
+    </task>
+    <option name="localTasksCounter" value="17" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -310,6 +313,7 @@
     <MESSAGE value="app upgrades &amp; data updates" />
     <MESSAGE value="app data moved to iCloud drive," />
     <MESSAGE value="no git commit on app exit," />
-    <option name="LAST_COMMIT_MESSAGE" value="no git commit on app exit," />
+    <MESSAGE value="markdown notes," />
+    <option name="LAST_COMMIT_MESSAGE" value="markdown notes," />
   </component>
 </project>
