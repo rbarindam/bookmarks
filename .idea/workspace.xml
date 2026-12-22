@@ -5,13 +5,7 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="markdown notes,">
-      <change beforePath="$PROJECT_DIR$/.idea/bookmarks.iml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/bookmarks.iml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/screenshots/bookmarks-book-details.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/screenshots/bookmarks-movie-details.png" beforeDir="false" />
-      <change beforePath="$PROJECT_DIR$/screenshots/bookmarks-overview.png" beforeDir="false" />
-    </list>
+    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="introduction page for github pages," />
     <list id="008980b1-a976-431f-943c-2e0800df47b6" name="Project Locals" comment="" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -294,7 +288,15 @@
       <option name="project" value="LOCAL" />
       <updated>1797874026443</updated>
     </task>
-    <option name="localTasksCounter" value="17" />
+    <task id="LOCAL-00017" summary="introduction page for github pages,">
+      <option name="closed" value="true" />
+      <created>1797913962920</created>
+      <option name="number" value="00017" />
+      <option name="presentableId" value="LOCAL-00017" />
+      <option name="project" value="LOCAL" />
+      <updated>1797913962920</updated>
+    </task>
+    <option name="localTasksCounter" value="18" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -314,6 +316,7 @@
     <MESSAGE value="app data moved to iCloud drive," />
     <MESSAGE value="no git commit on app exit," />
     <MESSAGE value="markdown notes," />
-    <option name="LAST_COMMIT_MESSAGE" value="markdown notes," />
+    <MESSAGE value="introduction page for github pages," />
+    <option name="LAST_COMMIT_MESSAGE" value="introduction page for github pages," />
   </component>
 </project>

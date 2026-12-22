@@ -2,9 +2,9 @@
 
 **A home for the things you mean to come back to.** Bookmarks is a local-first bookmark library for films, series, anime, books, audio, apps, videos, stories, and links. Keep the useful details, add a little context, and let future-you find it again.
 
-[View the styled introduction](about/)
+[View the styled introduction](docs/)
 
-![Bookmarks overview](about/screenshots/bookmarks-overview.png)
+![Bookmarks overview](docs/screenshots/bookmarks-overview.png)
 
 ## Get started
 
@@ -34,9 +34,9 @@ Add an item with a title or URL. Choose its type and status, then add a folder, 
 
 Folders and tags make a flexible filing system. Search, sort, filter by status or type, and switch between the available layouts to browse. Drag items onto folders or status filters to move or update them. Edit details and status history, keep custom links, and undo recent changes when you need a do-over.
 
-![An item’s details, status history, and links](about/screenshots/bookmarks-movie-details.png)
+![An item’s details, status history, and links](docs/screenshots/bookmarks-movie-details.png)
 
-![Book details and reading history](about/screenshots/bookmarks-book-details.png)
+![Book details and reading history](docs/screenshots/bookmarks-book-details.png)
 
 ### Private items
 
