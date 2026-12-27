@@ -39,6 +39,8 @@
   const VIDEO_TYPES = new Set(["movie", "series", "anime", "anime-movie", "video"]);
   const BOOK_TYPES = new Set(["book", "story"]);
   const AUDIO_TYPES = new Set(["audio", "podcast"]);
+  const RENTED_TYPES = new Set(["movie", "series", "app", "book", "video"]);
+  const BOOKED_TYPES = new Set(["movie", "book"]);
 
   const FOLDER_ORDER = ["Movies", "Series", "Anime", "Books", "Audio", "Apps", "Videos", "Stories", "Links"];
 
@@ -301,13 +303,29 @@
     return "wishlisted";
   }
 
+  function statusesForType(itemType, currentStatus = "") {
+    const list = STATUS_ORDER.filter((st) => {
+      if (st === "rented") return RENTED_TYPES.has(itemType);
+      if (st === "booked") return BOOKED_TYPES.has(itemType);
+      return true;
+    });
+    if (currentStatus && !list.includes(currentStatus) && STATUS_ORDER.includes(currentStatus)) {
+      list.push(currentStatus);
+    }
+    return list;
+  }
+
   function statusLabel(status, itemType = "link", folder = "") {
     const canon = normalizeStatusKey(status);
     if (canon === "bookmarked") return "Bookmarked";
     if (canon === "abandoned") return "Abandoned";
-    if (canon === "booked") return "Booked";
+    if (canon === "booked") return itemType === "book" ? "Ordered" : "Booked";
     if (canon === "bought") return "Bought";
-    if (canon === "rented") return "Rented";
+    if (canon === "rented") {
+      if (itemType === "app") return "Subscribed";
+      if (itemType === "book" || itemType === "video") return "Borrowed";
+      return "Rented";
+    }
     const isAppLink = itemType === "link" && String(folder || "").toLowerCase().startsWith("apps");
     if (canon === "complete") {
       if (VIDEO_TYPES.has(itemType)) return "Watched";
@@ -1645,7 +1663,7 @@
     const canonCurrent = normalizeStatusKey(latest.status);
 
     const statusSelect = h("select", { className: "mini-select", "aria-label": "Status" },
-      STATUS_ORDER.map((st) =>
+      statusesForType(item.type, canonCurrent).map((st) =>
         h("option", { value: st, selected: st === canonCurrent }, statusLabel(st, item.type, item.folder))
       )
     );
@@ -1706,7 +1724,7 @@
       const eStatus = normalizeStatusKey(entry.status);
       if (state.editingHistoryIdx === i && state.serverOnline) {
         const eSel = h("select", { className: "mini-select" },
-          STATUS_ORDER.map((st) => h("option", { value: st, selected: st === eStatus }, statusLabel(st, item.type, item.folder)))
+          statusesForType(item.type, eStatus).map((st) => h("option", { value: st, selected: st === eStatus }, statusLabel(st, item.type, item.folder)))
         );
         const eDate = h("input", { className: "mini-input", type: "date", value: toInputDate(entry.at) });
         const eNote = h("input", { className: "mini-input grow", type: "text", value: entry.note || "", placeholder: "Note…" });
@@ -2275,17 +2293,24 @@
     const u = line.match(/^(\s*)([-*+])\s+(.*)$/);
     if (u) {
       const indent = u[1].replace(/\t/g, "  ").length;
-      const task = u[3].match(/^\[([ xX])\]\s+(.*)$/);
+      const task = u[3].match(/^\[([ xX\-cC])\]\s+(.*)$/);
       if (task) {
+        const marker = task[1].toLowerCase();
+        const taskState =
+          marker === "x" ? "checked"
+            : marker === "-" ? "partial"
+              : marker === "c" ? "cancelled"
+                : "unchecked";
         return {
           kind: "ul",
           indent,
           isTask: true,
-          checked: task[1].toLowerCase() === "x",
+          checked: taskState === "checked",
+          taskState,
           content: task[2],
         };
       }
-      return { kind: "ul", indent, isTask: false, checked: false, content: u[3] };
+      return { kind: "ul", indent, isTask: false, checked: false, taskState: "", content: u[3] };
     }
     const o = line.match(/^(\s*)(\d+)\.\s+(.*)$/);
     if (o) {
@@ -2395,17 +2420,36 @@
             break;
           }
 
+          const stateClass =
+            item.taskState === "checked" ? " is-checked"
+              : item.taskState === "partial" ? " is-partial"
+                : item.taskState === "cancelled" ? " is-cancelled"
+                  : "";
           const li = h("li", {
-            className: item.isTask ? `md-task-item${item.checked ? " is-checked" : ""}` : "md-li",
+            className: item.isTask ? `md-task-item${stateClass}` : "md-li",
           });
           if (item.isTask) {
-            li.appendChild(h("input", {
-              type: "checkbox",
-              className: "md-checkbox",
-              checked: item.checked,
-              disabled: true,
-              "aria-label": item.checked ? "Completed task" : "Incomplete task",
-            }));
+            if (item.taskState === "partial") {
+              li.appendChild(h("span", {
+                className: "md-checkbox md-checkbox-partial",
+                role: "img",
+                "aria-label": "Partially completed task",
+              }, [svgIcon(["M5 12h14"], 9)]));
+            } else if (item.taskState === "cancelled") {
+              li.appendChild(h("span", {
+                className: "md-checkbox md-checkbox-cancelled",
+                role: "img",
+                "aria-label": "Cancelled task",
+              }, [svgIcon(["M6 6l12 12", "M18 6L6 18"], 9)]));
+            } else {
+              li.appendChild(h("input", {
+                type: "checkbox",
+                className: "md-checkbox",
+                checked: item.checked,
+                disabled: true,
+                "aria-label": item.checked ? "Completed task" : "Incomplete task",
+              }));
+            }
             const span = h("span", { className: "md-task-text" });
             appendMarkdownInline(span, item.content, itemCtx);
             li.appendChild(span);
@@ -2535,12 +2579,17 @@
         });
         continue;
       }
-      const tm = line.match(/^(\s*)([-*+])(\s+)(\[[ xX]\])(\s*)(.*)$/);
+      const tm = line.match(/^(\s*)([-*+])(\s+)(\[[ xX\-cC]\])(\s*)(.*)$/);
       if (tm) {
-        const checked = tm[4][1].toLowerCase() === "x";
+        const marker = tm[4][1].toLowerCase();
+        const stateCls =
+          marker === "x" ? " is-checked"
+            : marker === "-" ? " is-partial"
+              : marker === "c" ? " is-cancelled"
+                : "";
         blocks.push({
-          className: `md-line md-line-list md-line-task${checked ? " is-checked" : ""}`,
-          html: `${escapeHtmlText(tm[1])}<span class="md-tok-mark md-tok-bullet">${escapeHtmlText(tm[2])}</span>${escapeHtmlText(tm[3])}<span class="md-tok-check${checked ? " is-checked" : ""}">${escapeHtmlText(tm[4])}</span>${escapeHtmlText(tm[5])}<span class="md-task-live">${highlightMarkdownInlineHtml(tm[6])}</span>`,
+          className: `md-line md-line-list md-line-task${stateCls}`,
+          html: `${escapeHtmlText(tm[1])}<span class="md-tok-mark md-tok-bullet">${escapeHtmlText(tm[2])}</span>${escapeHtmlText(tm[3])}<span class="md-tok-check${stateCls}">${escapeHtmlText(tm[4])}</span>${escapeHtmlText(tm[5])}<span class="md-task-live">${highlightMarkdownInlineHtml(tm[6])}</span>`,
         });
         continue;
       }
@@ -2900,7 +2949,7 @@
 
         // Auto-continue task / bullet / ordered / quote lines
         const contMatch =
-          curLineBefore.match(/^(\s*)([-*+]\s+\[[ xX]\]\s+)(.*)$/) ||
+          curLineBefore.match(/^(\s*)([-*+]\s+\[[ xX\-cC]\]\s+)(.*)$/) ||
           curLineBefore.match(/^(\s*)([-*+]\s+)(.*)$/) ||
           curLineBefore.match(/^(\s*)(\d+\.\s+)(.*)$/) ||
           curLineBefore.match(/^(\s{0,3})(>\s+)(.*)$/);
@@ -2917,7 +2966,7 @@
             return;
           }
           let nextMarker = marker;
-          if (/\[[ xX]\]/.test(marker)) nextMarker = marker.replace(/\[[ xX]\]/, "[ ]");
+          if (/\[[ xX\-cC]\]/.test(marker)) nextMarker = marker.replace(/\[[ xX\-cC]\]/, "[ ]");
           else if (/^\d+\./.test(marker)) nextMarker = `${parseInt(marker, 10) + 1}. `;
           const ins = `\n${indent}${nextMarker}`;
           const nextVal = st.value.slice(0, st.start) + ins + st.value.slice(st.end);
@@ -3252,9 +3301,9 @@
           h("div", { className: "form-field" }, [h("label", {}, "Title"), titleIn]),
           h("div", { className: "form-field" }, [h("label", {}, "Folder"), folderIn]),
         ]),
-        h("div", { className: "form-row form-row-80-20" }, [
-          h("div", { className: "form-field" }, [h("label", {}, "Source URL"), urlIn]),
+        h("div", { className: "form-row form-row-20-80" }, [
           h("div", { className: "form-field" }, [h("label", {}, "Label"), urlLabelIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Source URL"), urlIn]),
         ]),
         h("div", { className: "form-row form-row-3col" }, [
           h("div", { className: "form-field" }, [h("label", {}, "Year"), yearIn]),
@@ -3448,8 +3497,10 @@
     const refreshStatusLabels = () => {
       const cur = statusSel.value || defaultStatus;
       statusSel.innerHTML = "";
-      for (const st of STATUS_ORDER) {
-        statusSel.appendChild(h("option", { value: st, selected: st === cur }, statusLabel(st, typeSel.value)));
+      const allowed = statusesForType(typeSel.value);
+      const nextCur = allowed.includes(cur) ? cur : "wishlisted";
+      for (const st of allowed) {
+        statusSel.appendChild(h("option", { value: st, selected: st === nextCur }, statusLabel(st, typeSel.value)));
       }
     };
     typeSel.addEventListener("change", refreshStatusLabels);

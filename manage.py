@@ -163,11 +163,13 @@ STATUS_ALIASES = {
     "reserved": "booked",
     "pre-ordered": "booked",
     "preorder": "booked",
+    "ordered": "booked",
     "purchased": "bought",
     "owned": "bought",
     "buy": "bought",
     "rent": "rented",
     "borrowed": "rented",
+    "subscribed": "rented",
     # Wishlisted
     "wishlist": "wishlisted",
     "wish": "wishlisted",
