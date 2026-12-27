@@ -106,6 +106,7 @@
 
   const state = {
     items: [],
+    browsers: [],
     serverOnline: false,
     aiStatus: { available: false, reason: "offline" },
     undo: { available: false, count: 0, latest: null },
@@ -392,6 +393,41 @@
     const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
     if (!res.ok && data.ok === undefined) data.ok = false;
     return { status: res.status, data };
+  }
+
+  function browserLabel(browserId) {
+    if (!browserId) return "";
+    const low = String(browserId).toLowerCase();
+    const match = (state.browsers || []).find((b) => String(b.id).toLowerCase() === low);
+    return match ? match.label : browserId;
+  }
+
+  function itemLinkProps(item, href, extra = {}) {
+    const chosen = item && item.browser ? String(item.browser).trim().toLowerCase() : "";
+    const props = {
+      href,
+      target: "_blank",
+      rel: "noopener noreferrer",
+      ...extra,
+    };
+    if (chosen) {
+      const bLabel = browserLabel(chosen);
+      props.title = props.title ? `${props.title} (opens in ${bLabel})` : `${href} (opens in ${bLabel})`;
+      if (state.serverOnline) {
+        props.onClick = async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const { data } = await api("/api/open-link", {
+            method: "POST",
+            body: { url: href, browser: chosen },
+          });
+          if (!data || !data.ok) {
+            showToast((data && data.error) || `Could not open link in ${bLabel}`, true);
+          }
+        };
+      }
+    }
+    return props;
   }
 
   function isInFolder(itemFolder, prefix) {
@@ -1526,6 +1562,7 @@
         state.items = data.items;
         if (data.undo) state.undo = data.undo;
         if (data.ai) state.aiStatus = data.ai;
+        if (Array.isArray(data.browsers)) state.browsers = data.browsers;
         render();
         if (state.modalItemId) {
           const item = state.items.find((it) => it.id === state.modalItemId);
@@ -1807,7 +1844,7 @@
       const kind = lnk.kind && lnk.kind !== "link" ? lnk.kind : "";
       pills.appendChild(
         h("span", { className: "custom-link-pill", title: href }, [
-          h("a", { href, target: "_blank", rel: "noopener noreferrer" }, [
+          h("a", itemLinkProps(item, href), [
             kind ? h("span", { className: "custom-link-kind" }, kind) : null,
             lbl,
             svgIcon(["M7 17L17 7", "M8 7h9v9"], 11),
@@ -2188,7 +2225,7 @@
     flush();
   }
 
-  function appendMarkdownInline(parent, text) {
+  function appendMarkdownInline(parent, text, itemCtx = null) {
     tokenizeMarkdownInline(text, {
       text: (t) => parent.appendChild(document.createTextNode(t)),
       escape: (ch) => parent.appendChild(document.createTextNode(ch)),
@@ -2199,14 +2236,8 @@
           parent.appendChild(document.createTextNode(`[${label}](${rawUrl})`));
           return;
         }
-        const a = h("a", {
-          href: safe,
-          className: "md-link",
-          target: "_blank",
-          rel: "noopener noreferrer",
-          title: safe,
-        });
-        appendMarkdownInline(a, label);
+        const a = h("a", itemLinkProps(itemCtx, safe, { className: "md-link", title: safe }));
+        appendMarkdownInline(a, label, itemCtx);
         parent.appendChild(a);
       },
       autolink: (rawUrl) => {
@@ -2215,32 +2246,26 @@
           parent.appendChild(document.createTextNode(rawUrl));
           return;
         }
-        parent.appendChild(h("a", {
-          href: safe,
-          className: "md-link",
-          target: "_blank",
-          rel: "noopener noreferrer",
-          title: safe,
-        }, rawUrl));
+        parent.appendChild(h("a", itemLinkProps(itemCtx, safe, { className: "md-link", title: safe }), rawUrl));
       },
       boldItalic: (_delim, inner) => {
         const em = h("em");
-        appendMarkdownInline(em, inner);
+        appendMarkdownInline(em, inner, itemCtx);
         parent.appendChild(h("strong", {}, [em]));
       },
       bold: (_delim, inner) => {
         const strong = h("strong");
-        appendMarkdownInline(strong, inner);
+        appendMarkdownInline(strong, inner, itemCtx);
         parent.appendChild(strong);
       },
       italic: (_delim, inner) => {
         const em = h("em");
-        appendMarkdownInline(em, inner);
+        appendMarkdownInline(em, inner, itemCtx);
         parent.appendChild(em);
       },
       strike: (_delim, inner) => {
         const del = h("del");
-        appendMarkdownInline(del, inner);
+        appendMarkdownInline(del, inner, itemCtx);
         parent.appendChild(del);
       },
     });
@@ -2279,7 +2304,7 @@
     return /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line);
   }
 
-  function renderMarkdownBlocks(container, raw) {
+  function renderMarkdownBlocks(container, raw, itemCtx = null) {
     const lines = String(raw || "").replace(/\r\n?/g, "\n").split("\n");
     let i = 0;
 
@@ -2322,7 +2347,7 @@
       if (headingMatch) {
         const level = headingMatch[1].length;
         const el = h(`h${level}`, { className: `md-h md-h${level}` });
-        appendMarkdownInline(el, headingMatch[2]);
+        appendMarkdownInline(el, headingMatch[2], itemCtx);
         container.appendChild(el);
         i++;
         continue;
@@ -2336,7 +2361,7 @@
           i++;
         }
         const bq = h("blockquote", { className: "md-blockquote" });
-        renderMarkdownBlocks(bq, quoteLines.join("\n"));
+        renderMarkdownBlocks(bq, quoteLines.join("\n"), itemCtx);
         container.appendChild(bq);
         continue;
       }
@@ -2382,10 +2407,10 @@
               "aria-label": item.checked ? "Completed task" : "Incomplete task",
             }));
             const span = h("span", { className: "md-task-text" });
-            appendMarkdownInline(span, item.content);
+            appendMarkdownInline(span, item.content, itemCtx);
             li.appendChild(span);
           } else {
-            appendMarkdownInline(li, item.content);
+            appendMarkdownInline(li, item.content, itemCtx);
           }
           current.el.appendChild(li);
           i++;
@@ -2413,15 +2438,15 @@
       const p = h("p", { className: "md-p" });
       paraLines.forEach((pl, idx) => {
         if (idx > 0) p.appendChild(document.createElement("br"));
-        appendMarkdownInline(p, pl);
+        appendMarkdownInline(p, pl, itemCtx);
       });
       container.appendChild(p);
     }
   }
 
-  function renderMarkdown(raw) {
+  function renderMarkdown(raw, itemCtx = null) {
     const frag = document.createDocumentFragment();
-    renderMarkdownBlocks(frag, raw);
+    renderMarkdownBlocks(frag, raw, itemCtx);
     return frag;
   }
 
@@ -2996,12 +3021,71 @@
     const addedIn = h("input", { type: "date", value: toInputDate(item.added_at) });
     const metaIn = h("input", { type: "text", value: item.meta || "" });
     const tagsIn = h("input", { type: "text", value: (item.tags || []).join(", "), placeholder: "comma-separated tags" });
+    const urlLabelIn = h("input", {
+      type: "text",
+      value: item.url_label || "",
+      placeholder: deriveLinkLabel(urlIn.value) || "Auto label",
+    });
+    urlIn.addEventListener("input", () => {
+      urlLabelIn.placeholder = deriveLinkLabel(urlIn.value) || "Auto label";
+    });
     const summaryIn = h("textarea", {}, item.summary || "");
     const notesEditor = createMarkdownEditor({
       value: item.notes || "",
       label: "Personal Notes",
     });
+
+    // Type selector pills (no unselect — always one selected, styled like dashboard filter pills)
+    let selectedType = item.type || "link";
+    const typePillsWrap = h("div", { className: "form-pills" });
+    const typePillBtns = new Map();
+    for (const [typeKey, typeMeta] of Object.entries(TYPE_META)) {
+      const btn = h("button", {
+        type: "button",
+        className: `count-pill clickable${selectedType === typeKey ? " active" : ""}`,
+        onClick: () => {
+          selectedType = typeKey;
+          for (const [k, b] of typePillBtns.entries()) {
+            b.classList.toggle("active", k === selectedType);
+          }
+        },
+      }, [
+        h("span", { className: "dot", style: `background: ${typeMeta.color}` }),
+        typeMeta.label,
+      ]);
+      typePillBtns.set(typeKey, btn);
+      typePillsWrap.appendChild(btn);
+    }
+
     const nsfwCheck = h("input", { type: "checkbox", checked: Boolean(item.nsfw) });
+    // Browser selector pills (clicking the active pill clears selection)
+    let selectedBrowser = String(item.browser || "").trim().toLowerCase();
+    const browserList = (state.browsers || []).map((b) => ({
+      id: String(b.id).toLowerCase(),
+      label: b.label,
+    }));
+    if (selectedBrowser && !browserList.some((b) => b.id === selectedBrowser)) {
+      browserList.push({ id: selectedBrowser, label: `${selectedBrowser} (not detected)` });
+    }
+    const browserPillsWrap = h("div", { className: "form-privacy-browsers" });
+    const browserPillBtns = new Map();
+    for (const b of browserList) {
+      const btn = h("button", {
+        type: "button",
+        className: `count-pill clickable${selectedBrowser === b.id ? " active" : ""}`,
+        title: selectedBrowser === b.id ? `Click to clear ${b.label}` : `Open links in ${b.label}`,
+        onClick: () => {
+          selectedBrowser = selectedBrowser === b.id ? "" : b.id;
+          for (const [id, el] of browserPillBtns.entries()) {
+            const active = selectedBrowser === id;
+            el.classList.toggle("active", active);
+            el.title = active ? `Click to clear ${b.label}` : `Open links in ${b.label}`;
+          }
+        },
+      }, b.label);
+      browserPillBtns.set(b.id, btn);
+      browserPillsWrap.appendChild(btn);
+    }
     const flowIn = item.type === "app" ? h("input", { type: "text", placeholder: "Input -> Core -> SQLite -> UI" }) : null;
     const stackIn = item.type === "app" ? h("input", { type: "text", placeholder: "Python,SQLite" }) : null;
 
@@ -3134,9 +3218,10 @@
         e.preventDefault();
         const body = {
           title: titleIn.value.trim(),
-          type: typeSel.value,
+          type: selectedType,
           folder: folderIn.value.trim(),
           url: urlIn.value.trim(),
+          url_label: urlLabelIn.value.trim(),
           year: yearIn.value ? Number(yearIn.value) : null,
           rating: ratingIn.value !== "" ? Number(ratingIn.value) : null,
           added_at: addedIn.value || undefined,
@@ -3145,6 +3230,7 @@
           summary: summaryIn.value.trim(),
           notes: notesEditor.getValue().trim(),
           nsfw: nsfwCheck.checked,
+          browser: selectedBrowser,
         };
         if (flowIn && flowIn.value.trim()) body.flow = flowIn.value.trim();
         if (stackIn && stackIn.value.trim()) body.stack = stackIn.value.trim();
@@ -3161,21 +3247,31 @@
     }, [
       h("div", { className: "form-grid" }, [
         h("div", { className: "form-field full" }, [h("label", {}, "Thumbnail / Poster"), thumbEditor]),
-        h("div", { className: "form-field full" }, [h("label", {}, "Title"), titleIn]),
-        h("div", { className: "form-field" }, [h("label", {}, "Type"), typeSel]),
-        h("div", { className: "form-field" }, [h("label", {}, "Folder"), folderIn]),
-        h("div", { className: "form-field full" }, [h("label", {}, "Source URL"), urlIn]),
-        h("div", { className: "form-field" }, [h("label", {}, "Year"), yearIn]),
-        h("div", { className: "form-field" }, [h("label", {}, "Rating (0–10)"), ratingIn]),
-        h("div", { className: "form-field" }, [h("label", {}, "Added Date"), addedIn]),
-        h("div", { className: "form-field" }, [h("label", {}, "Subtitle / Author"), metaIn]),
-        h("div", { className: "form-field full" }, [h("label", {}, "Tags"), tagsIn]),
+        h("div", { className: "form-field full" }, [h("label", {}, "Type"), typePillsWrap]),
+        h("div", { className: "form-row form-row-70-30" }, [
+          h("div", { className: "form-field" }, [h("label", {}, "Title"), titleIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Folder"), folderIn]),
+        ]),
+        h("div", { className: "form-row form-row-80-20" }, [
+          h("div", { className: "form-field" }, [h("label", {}, "Source URL"), urlIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Label"), urlLabelIn]),
+        ]),
+        h("div", { className: "form-row form-row-3col" }, [
+          h("div", { className: "form-field" }, [h("label", {}, "Year"), yearIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Rating (0–10)"), ratingIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Added Date"), addedIn]),
+        ]),
+        h("div", { className: "form-row form-row-40-60" }, [
+          h("div", { className: "form-field" }, [h("label", {}, "Subtitle / Author"), metaIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Tags"), tagsIn]),
+        ]),
         h("div", { className: "form-field full" }, [h("label", {}, "Description"), summaryIn]),
         h("div", { className: "form-field full" }, [h("label", {}, "Personal Notes"), notesEditor.el]),
         flowIn ? h("div", { className: "form-field" }, [h("label", {}, "Diagram Flow"), flowIn]) : null,
         stackIn ? h("div", { className: "form-field" }, [h("label", {}, "Diagram Stack"), stackIn]) : null,
-        h("div", { className: "form-field full" }, [
+        h("div", { className: "form-privacy-row" }, [
           h("label", { className: "form-check" }, [nsfwCheck, "Private item (hide when private mode is on)"]),
+          browserList.length > 0 ? browserPillsWrap : null,
         ]),
       ]),
     ]);
@@ -3242,7 +3338,7 @@
     const link = safeHttpUrl(item.url);
 
     // Deduplicated source link label (e.g. Hidden Figures shows ONE clickable "wikipedia ↗" link!)
-    const sourceLabel = link ? deriveLinkLabel(link) : "";
+    const sourceLabel = link ? (item.url_label || deriveLinkLabel(link)) : "";
     const normSrcLabel = sourceLabel.toLowerCase().replace(/[^a-z0-9]/g, "");
     const rawThumbSrc = (item.thumbnail_source || "").toLowerCase();
     const normThumbSrc = rawThumbSrc.replace(/[^a-z0-9]/g, "");
@@ -3281,13 +3377,10 @@
           },
         }, item.folder),
         link
-          ? h("a", {
-              className: "info-chip source-link-chip",
-              href: link,
-              target: "_blank",
-              rel: "noopener noreferrer",
-              title: link,
-            }, [sourceLabel, svgIcon(["M7 17L17 7", "M8 7h9v9"], 11)])
+          ? h("a", itemLinkProps(item, link, { className: "info-chip source-link-chip", title: link }), [
+              sourceLabel,
+              svgIcon(["M7 17L17 7", "M8 7h9v9"], 11),
+            ])
           : null,
       ]),
       h("h2", { className: "modal-title", id: "modalTitle" }, item.title),
@@ -3300,7 +3393,7 @@
       item.notes
         ? h("div", { className: "modal-notes" }, [
             h("span", { className: "modal-notes-label" }, "Notes"),
-            h("div", { className: "modal-notes-body" }, [renderMarkdown(item.notes)]),
+            h("div", { className: "modal-notes-body" }, [renderMarkdown(item.notes, item)]),
           ])
         : null,
       (item.tags || []).length > 0
@@ -3978,6 +4071,7 @@
           state.items = data.items;
           if (data.ai) state.aiStatus = data.ai;
           if (data.undo) state.undo = data.undo;
+          if (Array.isArray(data.browsers)) state.browsers = data.browsers;
           return;
         }
       } catch {

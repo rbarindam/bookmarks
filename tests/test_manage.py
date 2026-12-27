@@ -32,6 +32,7 @@ class ManageV2Tests(unittest.TestCase):
             manage.ENTRIES_PATH,
             manage.CATALOG_JS_PATH,
             manage.THUMBNAILS_DIR,
+            manage.PRIVATE_THUMBNAILS_DIR,
             manage.UNDO_DIR,
         )
         manage.ROOT_DIR = self.tmp_root
@@ -40,6 +41,7 @@ class ManageV2Tests(unittest.TestCase):
         manage.ENTRIES_PATH = manage.DATA_DIR / "entries.json"
         manage.CATALOG_JS_PATH = manage.DATA_DIR / "catalog.js"
         manage.THUMBNAILS_DIR = self.tmp_root / "assets" / "thumbnails"
+        manage.PRIVATE_THUMBNAILS_DIR = manage.THUMBNAILS_DIR / ".private"
         manage.UNDO_DIR = manage.DATA_DIR / "undo"
 
     def tearDown(self) -> None:
@@ -50,6 +52,7 @@ class ManageV2Tests(unittest.TestCase):
             manage.ENTRIES_PATH,
             manage.CATALOG_JS_PATH,
             manage.THUMBNAILS_DIR,
+            manage.PRIVATE_THUMBNAILS_DIR,
             manage.UNDO_DIR,
         ) = self.orig_paths
         if self.orig_env is None:
@@ -581,6 +584,98 @@ class ManageV2Tests(unittest.TestCase):
         data = json.loads(manage.ENTRIES_PATH.read_text(encoding="utf-8"))
         item = next(it for it in data["items"] if it["id"] == item_id)
         self.assertEqual(item["notes"], updated_note)
+
+    def test_private_thumbnail_moves_in_and_out_with_undo(self):
+        code, res = self.run_cli([
+            "add",
+            "--title", "Privacy Toggle Item",
+            "--type", "link",
+            "--url", "https://example.com/private-test",
+            "--no-fetch",
+        ])
+        self.assertEqual(code, 0)
+        item_id = res["id"]
+        pub_thumb = res["thumbnail"]
+        self.assertTrue(pub_thumb.startswith("assets/thumbnails/"))
+        self.assertNotIn("/.private/", pub_thumb)
+        self.assertTrue(manage.resolve_storage_path(pub_thumb).exists())
+
+        # Mark private -> file moves into assets/thumbnails/.private/
+        code, edit_res = self.run_cli(["edit", item_id, "--nsfw", "--browser", "Mozilla Firefox"])
+        self.assertEqual(code, 0)
+        priv_thumb = edit_res["thumbnail"]
+        self.assertTrue(priv_thumb.startswith("assets/thumbnails/.private/"))
+        self.assertFalse(manage.resolve_storage_path(pub_thumb).exists())
+        self.assertTrue(manage.resolve_storage_path(priv_thumb).exists())
+
+        items = manage.load_catalog()["items"]
+        it = next(x for x in items if x["id"] == item_id)
+        self.assertTrue(it["nsfw"])
+        self.assertEqual(it["browser"], "firefox")
+
+        # verify & prune recognize .private/ as valid and referenced
+        vcode, vres = self.run_cli(["verify"])
+        self.assertEqual(vcode, 0)
+        self.assertEqual(vres["errors"], [])
+        self.assertFalse(any("not in assets/thumbnails/.private/" in w for w in vres["warnings"]))
+
+        pcode, pres = self.run_cli(["prune", "--dry-run"])
+        self.assertEqual(pcode, 0)
+        self.assertEqual(pres["orphans"], [])
+
+        # Undo should move the file back to public thumbnails dir
+        ures = manage.undo_last_action()
+        self.assertTrue(ures["ok"])
+        self.assertTrue(manage.resolve_storage_path(pub_thumb).exists())
+        self.assertFalse(manage.resolve_storage_path(priv_thumb).exists())
+
+        # Mark private again, then unmark private -> moves back out
+        code, edit_res2 = self.run_cli(["edit", item_id, "--nsfw"])
+        self.assertEqual(code, 0)
+        self.assertTrue(edit_res2["thumbnail"].startswith("assets/thumbnails/.private/"))
+        code, edit_res3 = self.run_cli(["edit", item_id, "--no-nsfw", "--clear-browser"])
+        self.assertEqual(code, 0)
+        self.assertNotIn("/.private/", edit_res3["thumbnail"])
+        self.assertTrue(manage.resolve_storage_path(edit_res3["thumbnail"]).exists())
+        it_after = next(x for x in manage.load_catalog()["items"] if x["id"] == item_id)
+        self.assertFalse(it_after["nsfw"])
+        self.assertEqual(it_after["browser"], "")
+
+    def test_add_nsfw_places_thumbnail_directly_in_private_dir(self):
+        code, res = self.run_cli([
+            "add",
+            "--title", "Direct Private Link",
+            "--type", "link",
+            "--url", "https://example.com/direct-priv",
+            "--nsfw",
+            "--browser", "firefox",
+            "--no-fetch",
+        ])
+        self.assertEqual(code, 0)
+        self.assertTrue(res["thumbnail"].startswith("assets/thumbnails/.private/"))
+        self.assertTrue(manage.resolve_storage_path(res["thumbnail"]).exists())
+        # Verify server allows serving assets/thumbnails/.private/...
+        handler = object.__new__(server_mod.CatalogRequestHandler)
+        self.assertTrue(handler._is_allowed_relpath("/" + res["thumbnail"]))
+
+    def test_open_url_in_browser_validation_and_launch(self):
+        fake_browsers = [{"id": "firefox", "label": "Firefox", "path": "/Applications/Firefox.app"}]
+        with mock.patch.object(server_mod, "detect_installed_browsers", return_value=fake_browsers):
+            ok, err = server_mod.open_url_in_browser("javascript:alert(1)", "firefox")
+            self.assertFalse(ok)
+            self.assertIn("http", err["error"].lower())
+
+            ok, err = server_mod.open_url_in_browser("https://example.com", "nonexistent")
+            self.assertFalse(ok)
+            self.assertIn("not installed", err["error"].lower())
+
+            with mock.patch.object(server_mod.subprocess, "Popen") as mock_popen:
+                ok, res = server_mod.open_url_in_browser("https://example.com/page", "firefox")
+                self.assertTrue(ok)
+                self.assertEqual(res["browser"], "firefox")
+                mock_popen.assert_called_once()
+                args = mock_popen.call_args[0][0]
+                self.assertEqual(args, ["open", "-a", "/Applications/Firefox.app", "--", "https://example.com/page"])
 
 
 if __name__ == "__main__":

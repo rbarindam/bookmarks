@@ -2173,6 +2173,65 @@ a {
   grid-column: 1 / -1;
 }
 
+.form-row {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 12px;
+}
+
+.form-row-70-30 {
+  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+}
+
+.form-row-80-20 {
+  grid-template-columns: minmax(0, 8fr) minmax(0, 2fr);
+}
+
+.form-row-3col {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.form-row-40-60 {
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+}
+
+.form-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.form-pills .count-pill {
+  padding: 5px 11px;
+  font-size: 11.5px;
+}
+
+.form-privacy-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 2px;
+}
+
+.form-privacy-browsers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+  .form-row-70-30,
+  .form-row-80-20,
+  .form-row-3col,
+  .form-row-40-60 {
+    grid-template-columns: 1fr;
+  }
+}
+
 .form-field label {
   font-family: var(--font-mono);
   font-size: 10.5px;

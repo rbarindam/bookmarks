@@ -41,6 +41,84 @@ ALLOWED_UPLOAD_EXTS = {
     "image/svg+xml": ".svg",
 }
 
+POPULAR_BROWSERS: List[Dict[str, Any]] = [
+    {
+        "id": "safari",
+        "label": "Safari",
+        "paths": [
+            "/Applications/Safari.app",
+            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app",
+        ],
+    },
+    {"id": "chrome", "label": "Google Chrome", "paths": ["/Applications/Google Chrome.app"]},
+    {"id": "firefox", "label": "Firefox", "paths": ["/Applications/Firefox.app"]},
+    {"id": "arc", "label": "Arc", "paths": ["/Applications/Arc.app"]},
+    {"id": "brave", "label": "Brave", "paths": ["/Applications/Brave Browser.app"]},
+    {"id": "edge", "label": "Microsoft Edge", "paths": ["/Applications/Microsoft Edge.app"]},
+    {"id": "opera", "label": "Opera", "paths": ["/Applications/Opera.app"]},
+    {"id": "vivaldi", "label": "Vivaldi", "paths": ["/Applications/Vivaldi.app"]},
+    {"id": "zen", "label": "Zen Browser", "paths": ["/Applications/Zen Browser.app", "/Applications/Zen.app"]},
+    {"id": "orion", "label": "Orion", "paths": ["/Applications/Orion.app"]},
+    {"id": "duckduckgo", "label": "DuckDuckGo", "paths": ["/Applications/DuckDuckGo.app"]},
+    {"id": "chromium", "label": "Chromium", "paths": ["/Applications/Chromium.app"]},
+    {"id": "tor", "label": "Tor Browser", "paths": ["/Applications/Tor Browser.app"]},
+    {"id": "waterfox", "label": "Waterfox", "paths": ["/Applications/Waterfox.app"]},
+    {"id": "librewolf", "label": "LibreWolf", "paths": ["/Applications/LibreWolf.app"]},
+]
+
+_DETECTED_BROWSERS: Optional[List[Dict[str, str]]] = None
+
+
+def detect_installed_browsers(force_refresh: bool = False) -> List[Dict[str, str]]:
+    """Detect popular browsers installed on macOS in /Applications or ~/Applications."""
+    global _DETECTED_BROWSERS
+    if _DETECTED_BROWSERS is not None and not force_refresh:
+        return _DETECTED_BROWSERS
+    home_apps = Path.home() / "Applications"
+    found: List[Dict[str, str]] = []
+    for entry in POPULAR_BROWSERS:
+        app_path = ""
+        for raw_path in entry["paths"]:
+            p = Path(raw_path)
+            if p.exists():
+                app_path = str(p)
+                break
+            if raw_path.startswith("/Applications/"):
+                user_p = home_apps / p.name
+                if user_p.exists():
+                    app_path = str(user_p)
+                    break
+        if app_path:
+            found.append({"id": entry["id"], "label": entry["label"], "path": app_path})
+    _DETECTED_BROWSERS = found
+    return found
+
+
+def open_url_in_browser(url: str, browser_id: str) -> Tuple[bool, Dict[str, Any]]:
+    """Validate an http(s) URL and open it in the specified installed browser on macOS."""
+    raw_url = str(url or "").strip()
+    if not raw_url:
+        return False, {"ok": False, "error": "Missing 'url'."}
+    parsed = urllib.parse.urlsplit(raw_url)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return False, {"ok": False, "error": "Only http:// and https:// URLs can be opened."}
+    norm_id = manage.normalize_browser(browser_id)
+    if not norm_id:
+        return False, {"ok": False, "error": "Missing 'browser'."}
+    browsers = detect_installed_browsers()
+    match = next((b for b in browsers if b["id"] == norm_id), None)
+    if not match:
+        return False, {"ok": False, "error": f"Browser '{browser_id}' is not installed on this system."}
+    try:
+        subprocess.Popen(
+            ["open", "-a", match["path"], "--", raw_url],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception as exc:
+        return False, {"ok": False, "error": f"Failed to launch {match['label']}: {exc}"}
+    return True, {"ok": True, "browser": match["id"], "label": match["label"], "url": raw_url}
+
 mimetypes.add_type("image/svg+xml", ".svg")
 mimetypes.add_type("image/webp", ".webp")
 mimetypes.add_type("application/javascript", ".js")
@@ -142,6 +220,7 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
             "items": cat.get("items") or [],
             "undo": manage.get_undo_info(),
             "ai": assistant.get_ai_status(),
+            "browsers": [{"id": b["id"], "label": b["label"]} for b in detect_installed_browsers()],
         }
 
     def do_GET(self) -> None:
@@ -159,6 +238,10 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
             return
         if path == "/api/ai/status":
             self._send_json(200, {"ok": True, **assistant.get_ai_status(), "undo": manage.get_undo_info()})
+            return
+        if path == "/api/browsers":
+            browsers = [{"id": b["id"], "label": b["label"]} for b in detect_installed_browsers()]
+            self._send_json(200, {"ok": True, "browsers": browsers})
             return
         if path == "/api/skills":
             reg = ROOT_DIR / "skills" / "registry.json"
@@ -209,6 +292,8 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                     ("--mal-id", "mal_id"),
                     ("--thumbnail", "thumbnail"),
                     ("--flow", "flow"),
+                    ("--browser", "browser"),
+                    ("--url-label", "url_label"),
                 ):
                     val = body.get(key)
                     if val is not None and str(val).strip() != "":
@@ -476,6 +561,12 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
 
+            # Open a URL in a specific installed browser
+            if path == "/api/open-link":
+                ok, res = open_url_in_browser(str(body.get("url") or ""), str(body.get("browser") or ""))
+                self._send_json(200 if ok else 400, res)
+                return
+
             # Multi-model natural-language command orchestrator (Apple On-Device / Private Cloud / Gemini Helium)
             if path == "/api/assistant":
                 res = assistant.execute_prompt(
@@ -571,6 +662,12 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                     argv.append("--nsfw")
                 elif body.get("nsfw") is False:
                     argv.append("--no-nsfw")
+                if "browser" in body:
+                    b_val = str(body["browser"] or "").strip()
+                    argv += ["--browser", b_val] if b_val else ["--clear-browser"]
+                if "url_label" in body:
+                    lbl_val = str(body["url_label"] or "").strip()
+                    argv += ["--url-label", lbl_val] if lbl_val else ["--clear-url-label"]
                 if body.get("refresh_thumbnail") is True:
                     argv.append("--refresh-thumbnail")
                 if body.get("no_ai") is True:
@@ -673,11 +770,14 @@ def serve(port: int = 8000, open_browser: bool = False) -> None:
     if httpd is None:
         raise RuntimeError(f"Could not bind to any port in {port}..{port + 24}.")
 
+    browsers = detect_installed_browsers(force_refresh=True)
+    browser_note = ", ".join(b["label"] for b in browsers) if browsers else "none detected"
     ai = assistant.get_ai_status()
     ai_note = "Apple Intelligence on-device: ready" if ai.get("available") else f"Apple Intelligence: {ai.get('reason')}"
     url = f"http://localhost:{chosen_port}/"
     print(f"Bookmarks running at {url}")
     print(f"Data dir: {manage.STORAGE_DIR}")
+    print(f"Browsers detected: {browser_note}")
     print(f"In-house CRUD mode · {ai_note} · Use the power button or Ctrl+C to stop.")
     if open_browser:
         webbrowser.open(url)

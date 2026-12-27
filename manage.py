@@ -52,6 +52,7 @@ DATA_DIR = STORAGE_DIR / "data"
 ENTRIES_PATH = DATA_DIR / "entries.json"
 CATALOG_JS_PATH = DATA_DIR / "catalog.js"
 THUMBNAILS_DIR = STORAGE_DIR / "assets" / "thumbnails"
+PRIVATE_THUMBNAILS_DIR = THUMBNAILS_DIR / ".private"
 UNDO_DIR = DATA_DIR / "undo"
 AI_BIN_PATH = ROOT_DIR / "bin" / "bookmarks-ai"
 MAX_UNDO_SNAPSHOTS = 10
@@ -1091,6 +1092,42 @@ def parse_tags(raw_tags: Optional[Sequence[str]]) -> List[str]:
     return result
 
 
+BROWSER_ALIASES = {
+    "mozilla firefox": "firefox",
+    "firefox": "firefox",
+    "google chrome": "chrome",
+    "chrome": "chrome",
+    "safari": "safari",
+    "arc": "arc",
+    "brave": "brave",
+    "brave browser": "brave",
+    "microsoft edge": "edge",
+    "edge": "edge",
+    "opera": "opera",
+    "vivaldi": "vivaldi",
+    "zen": "zen",
+    "zen browser": "zen",
+    "orion": "orion",
+    "duckduckgo": "duckduckgo",
+    "chromium": "chromium",
+    "tor": "tor",
+    "tor browser": "tor",
+    "waterfox": "waterfox",
+    "librewolf": "librewolf",
+}
+
+
+def normalize_browser(raw: Optional[str]) -> str:
+    if not raw:
+        return ""
+    val = re.sub(r"\s+", " ", str(raw).strip().lower())
+    if not val or val in {"none", "default", "auto", "system"}:
+        return ""
+    if val in BROWSER_ALIASES:
+        return BROWSER_ALIASES[val]
+    return re.sub(r"[^a-z0-9-]+", "-", val).strip("-")
+
+
 def is_nsfw_folder(folder: str) -> bool:
     return any(seg.lower() in NSFW_SEGMENTS for seg in folder.split("/"))
 
@@ -1396,6 +1433,19 @@ def undo_last_action() -> Dict[str, Any]:
         snap_path.unlink()
         _save_undo_stack(stack)
         restored_items = data.get("items") or []
+        # If an undo reverses a privacy toggle, move the thumbnail file back to match the restored path.
+        for it in restored_items:
+            rel = str(it.get("thumbnail") or "")
+            if not rel or rel.startswith(("http://", "https://")):
+                continue
+            target = resolve_storage_path(rel)
+            if target.exists() or THUMBNAILS_DIR.resolve() not in target.parents:
+                continue
+            alt_dir = THUMBNAILS_DIR if target.parent.resolve() == PRIVATE_THUMBNAILS_DIR.resolve() else PRIVATE_THUMBNAILS_DIR
+            alt_path = alt_dir / target.name
+            if alt_path.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(alt_path), str(target))
         save_catalog(restored_items, version=int(data.get("version") or CATALOG_VERSION))
         return {
             "ok": True,
@@ -1766,18 +1816,57 @@ def aspect_from_dimensions(dims: Optional[Tuple[int, int]], default: str) -> str
     return "square"
 
 
-def remove_old_item_thumbnails(item_id: str, keep_path: Optional[Path] = None) -> None:
-    if not THUMBNAILS_DIR.exists():
-        return
-    keep_resolved = keep_path.resolve() if keep_path else None
-    for candidate in THUMBNAILS_DIR.glob(f"{item_id}.*"):
-        if keep_resolved and candidate.resolve() == keep_resolved:
+def iter_all_thumbnail_files() -> List[Path]:
+    files: List[Path] = []
+    for base in (THUMBNAILS_DIR, PRIVATE_THUMBNAILS_DIR):
+        if not base.exists():
             continue
-        if candidate.is_file():
-            candidate.unlink()
+        for f in sorted(base.iterdir()):
+            if f.is_file() and f.name != ".DS_Store":
+                files.append(f)
+    return files
 
 
-def save_thumbnail_bytes(item_id: str, data: bytes, content_type: str = "") -> Tuple[str, str]:
+def sync_item_thumbnail_location(item: Dict[str, Any]) -> bool:
+    """Ensure an item's thumbnail lives in .private/ when nsfw=True, and root thumbnails/ otherwise."""
+    thumb = str(item.get("thumbnail") or "").strip()
+    if not thumb or thumb.startswith(("http://", "https://")):
+        return False
+    src = resolve_storage_path(thumb)
+    thumbs_root = THUMBNAILS_DIR.resolve()
+    target_dir = (PRIVATE_THUMBNAILS_DIR if item.get("nsfw") else THUMBNAILS_DIR).resolve()
+    dest = target_dir / src.name
+    expected_rel = sanitize_relative_path(dest)
+
+    if not src.exists():
+        # Check if the file is already in the target directory (e.g. moved out-of-band)
+        if dest.exists() and thumb != expected_rel:
+            item["thumbnail"] = expected_rel
+            return True
+        return False
+    if thumbs_root not in src.parents:
+        return False
+    if src.parent.resolve() == target_dir:
+        return False
+    target_dir.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dest))
+    item["thumbnail"] = expected_rel
+    return True
+
+
+def remove_old_item_thumbnails(item_id: str, keep_path: Optional[Path] = None) -> None:
+    keep_resolved = keep_path.resolve() if keep_path else None
+    for base in (THUMBNAILS_DIR, PRIVATE_THUMBNAILS_DIR):
+        if not base.exists():
+            continue
+        for candidate in base.glob(f"{item_id}.*"):
+            if keep_resolved and candidate.resolve() == keep_resolved:
+                continue
+            if candidate.is_file():
+                candidate.unlink()
+
+
+def save_thumbnail_bytes(item_id: str, data: bytes, content_type: str = "", *, private: bool = False) -> Tuple[str, str]:
     ext = sniff_image_format(data, content_type)
     if not ext:
         raise ValueError("Downloaded/provided file is not a valid PNG, JPEG, WebP, GIF, or SVG image.")
@@ -1788,7 +1877,8 @@ def save_thumbnail_bytes(item_id: str, data: bytes, content_type: str = "") -> T
     else:
         if len(data) < MIN_RASTER_BYTES:
             raise ValueError(f"Image too small ({len(data)} bytes); likely a broken pixel or error response.")
-    out_path = THUMBNAILS_DIR / f"{item_id}.{ext}"
+    target_dir = PRIVATE_THUMBNAILS_DIR if private else THUMBNAILS_DIR
+    out_path = target_dir / f"{item_id}.{ext}"
     atomic_write_bytes(out_path, data)
     remove_old_item_thumbnails(item_id, keep_path=out_path)
     dims = sniff_image_dimensions(data, ext)
@@ -3629,6 +3719,12 @@ def cmd_add(args: argparse.Namespace) -> int:
             _maybe_update("notes", args.notes.strip())
         if args.nsfw is not None:
             _maybe_update("nsfw", bool(args.nsfw))
+            if not args.dry_run and sync_item_thumbnail_location(existing):
+                changed_fields.append("thumbnail")
+        if getattr(args, "browser", None) is not None:
+            _maybe_update("browser", normalize_browser(args.browser))
+        if getattr(args, "url_label", None) is not None:
+            _maybe_update("url_label", str(args.url_label).strip())
         if tags:
             merged = list(existing.get("tags") or [])
             seen = set(merged)
@@ -3880,6 +3976,8 @@ def cmd_add(args: argparse.Namespace) -> int:
         "notes": (args.notes or "").strip(),
         "tags": merged_tags[:8],
         "nsfw": bool(nsfw),
+        "browser": normalize_browser(getattr(args, "browser", None)),
+        "url_label": str(getattr(args, "url_label", None) or "").strip(),
         "thumbnail": rel,
         "thumbnail_kind": kind,
         "thumbnail_source": source,
@@ -3890,6 +3988,8 @@ def cmd_add(args: argparse.Namespace) -> int:
         "updated_at": ts,
     }
     items.append(record)
+    if not args.dry_run:
+        sync_item_thumbnail_location(record)
     _auto_group_franchise(items, record, args.franchise, warnings)
     save_catalog(items)
     print(
@@ -4092,6 +4192,14 @@ def cmd_edit(args: argparse.Namespace) -> int:
         _set("notes", args.notes.strip())
     if args.nsfw is not None:
         _set("nsfw", bool(args.nsfw))
+    if getattr(args, "clear_browser", False):
+        _set("browser", "")
+    elif getattr(args, "browser", None) is not None:
+        _set("browser", normalize_browser(args.browser))
+    if getattr(args, "clear_url_label", False):
+        _set("url_label", "")
+    elif getattr(args, "url_label", None) is not None:
+        _set("url_label", str(args.url_label).strip())
     if args.mal_id:
         _set("external_id", f"mal:{args.mal_id}")
     elif args.external_id is not None:
@@ -4155,6 +4263,10 @@ def cmd_edit(args: argparse.Namespace) -> int:
         changed.append("thumbnail")
         if enriched.get("diagram_spec"):
             match["diagram_spec"] = enriched["diagram_spec"]
+
+    if not args.dry_run and sync_item_thumbnail_location(match):
+        if "thumbnail" not in changed:
+            changed.append("thumbnail")
 
     if args.franchise:
         _auto_group_franchise(items, match, args.franchise, warnings)
@@ -4260,6 +4372,7 @@ def cmd_move(args: argparse.Namespace) -> int:
                 if it["folder"] != new_f:
                     it["folder"] = new_f
                     it["nsfw"] = is_nsfw_folder(new_f)
+                    sync_item_thumbnail_location(it)
                     it["updated_at"] = now_iso()
                     moved.append({"id": it["id"], "title": it["title"], "folder": new_f})
     else:
@@ -4274,6 +4387,7 @@ def cmd_move(args: argparse.Namespace) -> int:
         if match["folder"] != target_folder:
             match["folder"] = target_folder
             match["nsfw"] = is_nsfw_folder(target_folder)
+            sync_item_thumbnail_location(match)
             match["updated_at"] = now_iso()
             moved.append({"id": match["id"], "title": match["title"], "folder": target_folder})
 
@@ -4665,12 +4779,11 @@ def cmd_prune(args: argparse.Namespace) -> int:
         if it.get("thumbnail") and not it["thumbnail"].startswith(("http://", "https://"))
     }
     orphans: List[str] = []
-    if THUMBNAILS_DIR.exists():
-        for f in sorted(THUMBNAILS_DIR.iterdir()):
-            if f.is_file() and f.resolve() not in referenced:
-                orphans.append(sanitize_relative_path(f))
-                if not args.dry_run:
-                    f.unlink()
+    for f in iter_all_thumbnail_files():
+        if f.resolve() not in referenced:
+            orphans.append(sanitize_relative_path(f))
+            if not args.dry_run:
+                f.unlink()
     print(json.dumps({"orphans": orphans, "removed": 0 if args.dry_run else len(orphans), "dry_run": bool(args.dry_run)}, indent=2))
     return 0
 
@@ -4727,13 +4840,17 @@ def cmd_verify(_args: argparse.Namespace) -> int:
                 errors.append(f"Thumbnail path escapes assets/thumbnails on '{iid}': {thumb}")
             else:
                 referenced_files.add(tpath)
+                in_private = tpath.parent.resolve() == PRIVATE_THUMBNAILS_DIR.resolve()
+                if bool(it.get("nsfw")) and not in_private:
+                    warnings.append(f"Private item '{iid}' thumbnail is not in assets/thumbnails/.private/: {thumb}")
+                elif not bool(it.get("nsfw")) and in_private:
+                    warnings.append(f"Non-private item '{iid}' thumbnail is inside assets/thumbnails/.private/: {thumb}")
                 if it.get("thumbnail_source") == "fallback-svg":
                     warnings.append(f"'{iid}' ({it['title']}) currently uses a fallback SVG thumbnail.")
 
-    if THUMBNAILS_DIR.exists():
-        for f in sorted(THUMBNAILS_DIR.iterdir()):
-            if f.is_file() and f.resolve() not in referenced_files:
-                warnings.append(f"Orphan thumbnail file (run 'manage.py prune'): {sanitize_relative_path(f)}")
+    for f in iter_all_thumbnail_files():
+        if f.resolve() not in referenced_files:
+            warnings.append(f"Orphan thumbnail file (run 'manage.py prune'): {sanitize_relative_path(f)}")
 
     expected_js = render_catalog_js(catalog)
     if not CATALOG_JS_PATH.exists() or CATALOG_JS_PATH.read_text(encoding="utf-8") != expected_js:
@@ -5199,6 +5316,7 @@ def move_items_by_ids(
         if it.get("folder") != target_f:
             it["folder"] = target_f
             it["nsfw"] = is_nsfw_folder(target_f)
+            sync_item_thumbnail_location(it)
             it["updated_at"] = now_iso()
             moved.append({"id": it["id"], "title": it["title"], "folder": target_f})
         if franchise:
@@ -5332,6 +5450,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--id", help="Optional explicit stable entry ID.")
     p_add.add_argument("--nsfw", dest="nsfw", action="store_true", default=None, help="Mark entry as sensitive/private (enables optional UI blur toggle).")
     p_add.add_argument("--no-nsfw", dest="nsfw", action="store_false", help="Explicitly mark entry as non-NSFW.")
+    p_add.add_argument("--browser", help="Preferred browser to open links for this item (e.g. 'firefox', 'chrome', 'safari').")
+    p_add.add_argument("--url-label", help="Custom display label for the primary source URL.")
     p_add.add_argument("--move", action="store_true", help="If entry already exists in another folder, move it to --folder.")
     p_add.add_argument("--force-title", action="store_true", help="Allow updating title on an existing matched entry.")
     p_add.add_argument("--refresh-thumbnail", action="store_true", help="Re-fetch or re-generate thumbnail even if one exists.")
@@ -5374,6 +5494,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_edit.add_argument("--external-id")
     p_edit.add_argument("--nsfw", dest="nsfw", action="store_true", default=None)
     p_edit.add_argument("--no-nsfw", dest="nsfw", action="store_false")
+    p_edit.add_argument("--browser", help="Preferred browser to open links for this item (pass '' to clear).")
+    p_edit.add_argument("--clear-browser", action="store_true", help="Clear preferred browser for this item.")
+    p_edit.add_argument("--url-label", help="Custom display label for the primary source URL.")
+    p_edit.add_argument("--clear-url-label", action="store_true", help="Clear custom source URL label (revert to auto).")
     p_edit.add_argument("--thumbnail", help="Replace thumbnail from local file or http(s) URL.")
     p_edit.add_argument("--refresh-thumbnail", action="store_true", help="Re-fetch poster/preview or regenerate diagram.")
     p_edit.add_argument("--flow", help="Update app diagram linear flow.")
