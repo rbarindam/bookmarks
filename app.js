@@ -10,6 +10,7 @@
     audio: { label: "Audio", plural: "Audio", color: "#c084fc" },
     podcast: { label: "Podcast", plural: "Podcasts", color: "#e879f9" },
     app: { label: "App Idea", plural: "App Ideas", color: "#34d399" },
+    "app-link": { label: "App", plural: "Apps", color: "#10b981" },
     story: { label: "Story", plural: "Stories", color: "#fb923c" },
     video: { label: "Video", plural: "Videos", color: "#a78bfa" },
     link: { label: "Link", plural: "Links", color: "#818cf8" },
@@ -39,7 +40,7 @@
   const VIDEO_TYPES = new Set(["movie", "series", "anime", "anime-movie", "video"]);
   const BOOK_TYPES = new Set(["book", "story"]);
   const AUDIO_TYPES = new Set(["audio", "podcast"]);
-  const RENTED_TYPES = new Set(["movie", "series", "app", "book", "video"]);
+  const RENTED_TYPES = new Set(["movie", "series", "app-link", "book", "video"]);
   const BOOKED_TYPES = new Set(["movie", "book"]);
 
   const FOLDER_ORDER = ["Movies", "Series", "Anime", "Books", "Audio", "Apps", "Videos", "Stories", "Links"];
@@ -317,16 +318,16 @@
 
   function statusLabel(status, itemType = "link", folder = "") {
     const canon = normalizeStatusKey(status);
+    const isAppLink = itemType === "app-link";
     if (canon === "bookmarked") return "Bookmarked";
     if (canon === "abandoned") return "Abandoned";
     if (canon === "booked") return itemType === "book" ? "Ordered" : "Booked";
     if (canon === "bought") return "Bought";
     if (canon === "rented") {
-      if (itemType === "app") return "Subscribed";
+      if (isAppLink) return "Subscribed";
       if (itemType === "book" || itemType === "video") return "Borrowed";
       return "Rented";
     }
-    const isAppLink = itemType === "link" && String(folder || "").toLowerCase().startsWith("apps");
     if (canon === "complete") {
       if (VIDEO_TYPES.has(itemType)) return "Watched";
       if (BOOK_TYPES.has(itemType)) return "Read";
@@ -1023,25 +1024,58 @@
     }
     for (const [typeKey, count] of Array.from(typeCounts.entries()).sort((a, b) => b[1] - a[1])) {
       const meta = TYPE_META[typeKey] || { label: typeKey, plural: `${typeKey}s`, color: "#94a3b8" };
-      els.countsBar.appendChild(
-        h("button", {
-          type: "button",
-          className: `count-pill clickable${state.typeFilter === typeKey ? " active" : ""}`,
-          onClick: () => {
-            state.typeFilter = state.typeFilter === typeKey ? "" : typeKey;
-            if (state.tag) {
-              const nextPool = state.typeFilter ? getScopeItems().filter((it) => it.type === state.typeFilter) : getScopeItems();
-              const hasTag = nextPool.some((it) => (it.tags || []).some((t) => t.toLowerCase() === state.tag.toLowerCase()));
-              if (!hasTag) state.tag = "";
-            }
-            render();
-          },
-        }, [
-          h("span", { className: "dot", style: `background: ${meta.color}` }),
-          h("strong", {}, String(count)),
-          ` ${count === 1 ? meta.label : meta.plural}`,
-        ])
-      );
+      const pill = h("button", {
+        type: "button",
+        className: `count-pill clickable${state.typeFilter === typeKey ? " active" : ""}`,
+        onClick: () => {
+          state.typeFilter = state.typeFilter === typeKey ? "" : typeKey;
+          if (state.tag) {
+            const nextPool = state.typeFilter ? getScopeItems().filter((it) => it.type === state.typeFilter) : getScopeItems();
+            const hasTag = nextPool.some((it) => (it.tags || []).some((t) => t.toLowerCase() === state.tag.toLowerCase()));
+            if (!hasTag) state.tag = "";
+          }
+          render();
+        },
+      }, [
+        h("span", { className: "dot", style: `background: ${meta.color}` }),
+        h("strong", {}, String(count)),
+        ` ${count === 1 ? meta.label : meta.plural}`,
+      ]);
+      pill.addEventListener("dragover", (e) => {
+        if (!state.serverOnline) return;
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        pill.classList.add("drop-target");
+      });
+      pill.addEventListener("dragleave", (e) => {
+        if (e.relatedTarget && pill.contains(e.relatedTarget)) return;
+        pill.classList.remove("drop-target");
+      });
+      pill.addEventListener("drop", async (e) => {
+        if (!state.serverOnline) return;
+        e.preventDefault();
+        pill.classList.remove("drop-target");
+        const ids = parseDraggedIds(e);
+        state.draggingIds = [];
+        els.statusBar.classList.remove("drag-active");
+        if (ids.length === 0) return;
+        const results = await Promise.all(
+          ids.map((id) => api(`/api/items/${encodeURIComponent(id)}`, { method: "PATCH", body: { type: typeKey } }))
+        );
+        const okCount = results.filter((r) => r.data && r.data.ok).length;
+        clearSelection({ silent: true });
+        if (okCount > 0) {
+          showToast(
+            okCount === 1
+              ? `Changed category to ${meta.label}`
+              : `Changed ${okCount} items to ${meta.plural}`
+          );
+          await reloadCatalog();
+        } else {
+          showToast("Could not change category", true);
+        }
+      });
+      els.countsBar.appendChild(pill);
     }
 
     // Collapsible hashtags (filtered by selected type)
