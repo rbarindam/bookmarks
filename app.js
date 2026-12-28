@@ -3583,7 +3583,9 @@
     els.modalBody.className = `modal-body${isWide ? " layout-wide" : ""}`;
     els.modalBody.innerHTML = "";
 
+    const useBackdrop = Boolean(thumb && isWide && !isDiagram && !isBrowserFrame);
     const media = h("div", { className: `modal-media ${isWide ? "is-wide" : "is-portrait"}${isDiagram ? " is-diagram" : ""}${isBrowserFrame ? " has-browser-frame" : ""}` }, [
+      useBackdrop ? h("img", { src: thumb, alt: "", className: "modal-media-backdrop", "aria-hidden": "true" }) : null,
       isBrowserFrame ? createSafariChrome(item) : null,
       thumb ? h("img", { src: thumb, alt: item.title }) : null,
     ]);
