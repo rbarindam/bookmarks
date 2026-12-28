@@ -2509,17 +2509,17 @@ body.has-dragging .fab-trash {
 }
 
 .tag-chip {
-  padding: 3px 9px;
+  padding: 2px 5px;
   border-radius: 999px;
   border: 1px solid transparent;
-  background: var(--surface-soft);
+  background: transparent;
   color: var(--ink-2);
   font-family: var(--font-mono);
   font-size: 11px;
   cursor: pointer;
 }
 
-.tag-chip:hover { color: var(--ink); background: var(--surface-hover); }
+.tag-chip:hover { color: var(--ink); background: var(--surface-soft); }
 
 .modal-foot-meta {
   font-family: var(--font-mono);
@@ -2634,10 +2634,10 @@ body.has-dragging .fab-trash {
 }
 
 .season-pill {
-  padding: 4px 9px;
+  padding: 3px 8px;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--ink-2);
   font-size: 11px;
   font-weight: 600;
@@ -2645,11 +2645,24 @@ body.has-dragging .fab-trash {
   cursor: pointer;
 }
 
-.season-pill:hover { color: var(--ink); border-color: var(--line-strong); }
-.season-pill.active {
+.season-pill:hover { color: var(--ink); background: var(--surface-soft); }
+.season-pill.done {
+  background: var(--status-complete-bg);
+  border-color: color-mix(in srgb, var(--status-complete) 40%, transparent);
+  color: var(--status-complete);
+}
+.season-pill.partial {
   background: var(--status-progress-bg);
-  border-color: var(--status-progress);
+  border-color: color-mix(in srgb, var(--status-progress) 40%, transparent);
   color: var(--status-progress);
+}
+.season-pill.active {
+  border-color: var(--status-progress);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--status-progress) 22%, transparent);
+}
+.season-pill.active.done {
+  border-color: var(--status-complete);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--status-complete) 22%, transparent);
 }
 
 .ep-stepper {
@@ -2776,6 +2789,32 @@ body.has-dragging .fab-trash {
 .mini-btn.primary { background: var(--brand); border-color: var(--brand); color: #ffffff; }
 .mini-btn.danger { color: var(--danger); background: var(--danger-bg); border-color: transparent; }
 
+.circle-action-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: border-color 120ms ease, filter 120ms ease, transform 120ms ease;
+}
+.circle-action-btn:active { transform: scale(0.95); }
+.circle-action-btn.is-confirm {
+  background: color-mix(in srgb, #16a34a 14%, transparent);
+  border-color: color-mix(in srgb, #16a34a 28%, transparent);
+  color: #16a34a;
+}
+.circle-action-btn.is-confirm:hover { border-color: #16a34a; }
+.circle-action-btn.is-cancel {
+  background: var(--danger-bg);
+  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
+  color: var(--danger);
+}
+.circle-action-btn.is-cancel:hover { border-color: var(--danger); }
+
 .history-list { display: flex; flex-direction: column; gap: 0; }
 .history-item {
   display: flex;
@@ -2804,6 +2843,7 @@ body.has-dragging .fab-trash {
 
 .links-pills { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 .custom-link-pill { display: inline-flex; align-items: center; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-soft); overflow: hidden; }
+.custom-link-pill:hover { border-color: var(--line-strong); }
 .custom-link-pill a { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; font-size: 12px; font-weight: 600; color: var(--ink); }
 .custom-link-pill a:hover { background: var(--surface-hover); color: var(--brand); }
 .custom-link-kind { font-family: var(--font-mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-3); }

@@ -576,6 +576,18 @@ def _normalize_season_entry(raw: Any, fallback_idx: int) -> Optional[Dict[str, A
         except (TypeError, ValueError):
             pass
     entry: Dict[str, Any] = {"season": s_num, "episodes": eps}
+    watched_raw = raw.get("watched_episodes")
+    if watched_raw not in (None, ""):
+        try:
+            w_val = int(watched_raw)
+            if w_val > 0:
+                if eps is not None and w_val > eps:
+                    w_val = eps
+                entry["watched_episodes"] = w_val
+        except (TypeError, ValueError):
+            pass
+    if raw.get("completed") is True:
+        entry["completed"] = True
     title = str(raw.get("title") or raw.get("name") or "").strip()
     if title:
         entry["title"] = title[:120]
@@ -625,6 +637,13 @@ def normalize_progress(raw: Any, item_type: str) -> Optional[Dict[str, Any]]:
                 raise CatalogError(f"Invalid current_episode: {ce_raw}")
         if cur_s is None and cur_e is not None:
             cur_s = seasons[0]["season"] if seasons else 1
+        if cur_s is not None and cur_e is None:
+            match_s = seasons_by_num.get(cur_s)
+            if match_s:
+                if match_s.get("watched_episodes") is not None:
+                    cur_e = match_s["watched_episodes"]
+                elif match_s.get("completed") and match_s.get("episodes"):
+                    cur_e = match_s["episodes"]
         if not seasons and cur_s is None and cur_e is None:
             return None
         return {
@@ -6302,12 +6321,118 @@ def update_item_progress(item_id: str, payload: Dict[str, Any]) -> Dict[str, Any
                 elif "duration" in payload:
                     merged["total_seconds"] = payload["duration"]
             elif kind == "episodes":
+                base_seasons = existing.get("seasons") or []
                 if "seasons" in payload and isinstance(payload["seasons"], list):
-                    merged["seasons"] = payload["seasons"]
+                    # Preserve per-season progress when updating season metadata unless explicitly provided
+                    prev_by_num = {int(s["season"]): s for s in base_seasons if isinstance(s, dict) and s.get("season")}
+                    merged_seasons: List[Dict[str, Any]] = []
+                    for s in payload["seasons"]:
+                        if not isinstance(s, dict):
+                            continue
+                        sc = dict(s)
+                        s_num_raw = sc.get("season", sc.get("number"))
+                        try:
+                            s_num = int(s_num_raw)
+                        except (TypeError, ValueError):
+                            s_num = 0
+                        prev = prev_by_num.get(s_num)
+                        if prev:
+                            if "watched_episodes" not in sc and prev.get("watched_episodes") is not None:
+                                sc["watched_episodes"] = prev["watched_episodes"]
+                            if "completed" not in sc and prev.get("completed") is True:
+                                sc["completed"] = True
+                        merged_seasons.append(sc)
+                    merged["seasons"] = merged_seasons
+                elif base_seasons:
+                    merged["seasons"] = [dict(s) for s in base_seasons]
+
+                seasons_list = merged.get("seasons") or []
+                season_map: Dict[int, Dict[str, Any]] = {}
+                for idx, s in enumerate(seasons_list, start=1):
+                    norm_s = _normalize_season_entry(s, idx)
+                    if norm_s:
+                        season_map[norm_s["season"]] = norm_s
+
+                target_s_raw = payload.get("current_season", payload.get("season"))
+                target_s: Optional[int] = None
+                if target_s_raw not in (None, ""):
+                    try:
+                        v = int(target_s_raw)
+                        if v >= 1:
+                            target_s = v
+                    except (TypeError, ValueError):
+                        raise CatalogError(f"Invalid current_season: {target_s_raw}")
+
                 if "current_season" in payload:
-                    merged["current_season"] = payload["current_season"]
-                if "current_episode" in payload:
-                    merged["current_episode"] = payload["current_episode"]
+                    merged["current_season"] = target_s
+                elif target_s is not None and merged.get("current_season") is None:
+                    merged["current_season"] = target_s
+
+                eff_s = target_s if target_s is not None else merged.get("current_season")
+                if eff_s is not None and eff_s not in season_map and (
+                    "season_completed" in payload or "completed" in payload or "watched_episodes" in payload
+                ):
+                    season_map[eff_s] = {"season": eff_s, "episodes": None}
+
+                if "season_completed" in payload or "completed" in payload:
+                    is_done = bool(payload.get("season_completed", payload.get("completed")))
+                    if eff_s is not None and eff_s in season_map:
+                        s_obj = season_map[eff_s]
+                        if is_done:
+                            s_obj["completed"] = True
+                            if s_obj.get("episodes"):
+                                s_obj["watched_episodes"] = s_obj["episodes"]
+                                if target_s is None or "current_season" in payload or eff_s == merged.get("current_season"):
+                                    merged["current_episode"] = s_obj["episodes"]
+                        else:
+                            s_obj.pop("completed", None)
+                            if payload.get("reset_episodes") is True or (
+                                "current_episode" not in payload and "watched_episodes" not in payload
+                            ):
+                                s_obj.pop("watched_episodes", None)
+                                if eff_s == merged.get("current_season"):
+                                    merged["current_episode"] = 0
+                elif "current_episode" in payload or "watched_episodes" in payload:
+                    raw_ep = payload.get("current_episode", payload.get("watched_episodes"))
+                    if raw_ep not in (None, ""):
+                        try:
+                            ep_val = int(raw_ep)
+                        except (TypeError, ValueError):
+                            raise CatalogError(f"Invalid current_episode: {raw_ep}")
+                        if ep_val < 0:
+                            raise CatalogError(f"Invalid current_episode: {raw_ep}")
+                        if eff_s is not None and eff_s in season_map:
+                            s_obj = season_map[eff_s]
+                            max_ep = s_obj.get("episodes")
+                            if max_ep is not None and ep_val > max_ep:
+                                ep_val = max_ep
+                            if ep_val > 0:
+                                s_obj["watched_episodes"] = ep_val
+                            else:
+                                s_obj.pop("watched_episodes", None)
+                            if max_ep is not None and ep_val >= max_ep:
+                                s_obj["completed"] = True
+                            else:
+                                s_obj.pop("completed", None)
+                        if "current_episode" in payload or eff_s == merged.get("current_season"):
+                            merged["current_episode"] = ep_val
+                    elif "current_episode" in payload:
+                        merged["current_episode"] = None
+                elif "current_season" in payload and target_s is not None:
+                    # Switching seasons without specifying an episode loads that season's saved progress
+                    s_obj = season_map.get(target_s)
+                    if s_obj:
+                        if s_obj.get("watched_episodes") is not None:
+                            merged["current_episode"] = s_obj["watched_episodes"]
+                        elif s_obj.get("completed") and s_obj.get("episodes"):
+                            merged["current_episode"] = s_obj["episodes"]
+                        else:
+                            merged["current_episode"] = 0
+                    else:
+                        merged["current_episode"] = 0
+
+                if season_map:
+                    merged["seasons"] = [season_map[k] for k in sorted(season_map)]
             elif kind == "pages":
                 for k in ("current_preface", "total_preface", "current_page", "total_pages"):
                     if k in payload:
@@ -6345,6 +6470,11 @@ def cmd_progress(args: argparse.Namespace) -> int:
             payload["current_season"] = args.season
         if args.episode is not None:
             payload["current_episode"] = args.episode
+        if getattr(args, "mark_complete", False):
+            payload["completed"] = True
+        elif getattr(args, "mark_unwatched", False):
+            payload["completed"] = False
+            payload["reset_episodes"] = True
         if args.seasons_json is not None:
             try:
                 payload["seasons"] = json.loads(args.seasons_json)
@@ -6746,6 +6876,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_prog.add_argument("--duration", help="Total duration (e.g. 12:45, 2:07:00, 127m, seconds).")
     p_prog.add_argument("--season", type=int, help="Current season number (1-indexed).")
     p_prog.add_argument("--episode", type=int, help="Episodes watched in current season.")
+    p_prog.add_argument("--mark-complete", action="store_true", help="Mark the selected season as watched/complete.")
+    p_prog.add_argument("--mark-unwatched", action="store_true", help="Reset/unmark the selected season as unwatched.")
     p_prog.add_argument("--seasons-json", help="JSON array of seasons: '[{\"season\":1,\"episodes\":12}]'.")
     p_prog.add_argument("--preface", help="Preface pages read (integer or Roman numeral e.g. xii).")
     p_prog.add_argument("--total-preface", help="Total preface pages (integer or Roman numeral e.g. xxiv).")

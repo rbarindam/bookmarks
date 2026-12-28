@@ -466,6 +466,23 @@
     return null;
   }
 
+  function getSeasonProgress(s, curS, curE) {
+    const total = s && s.episodes ? Number(s.episodes) : null;
+    const isCur = s && curS !== null && curS !== undefined && Number(s.season) === Number(curS);
+    let watched = 0;
+    if (s && s.watched_episodes !== null && s.watched_episodes !== undefined) {
+      watched = Math.max(0, Number(s.watched_episodes) || 0);
+    } else if (s && s.completed && total) {
+      watched = total;
+    } else if (isCur && curE !== null && curE !== undefined) {
+      watched = Math.max(0, Number(curE) || 0);
+    }
+    if (total && watched > total) watched = total;
+    const done = Boolean(s && s.completed) || Boolean(total && total > 0 && watched >= total);
+    const partial = !done && watched > 0;
+    return { watched, total, done, partial };
+  }
+
   function getProgressDisplay(item) {
     const p = item && item.progress;
     if (!p || typeof p !== "object") return null;
@@ -484,18 +501,46 @@
     }
 
     if (kind === "episodes") {
-      const seasons = Array.isArray(p.seasons) ? p.seasons : [];
+      const seasons = Array.isArray(p.seasons) ? [...p.seasons].sort((a, b) => a.season - b.season) : [];
       const curS = p.current_season || (seasons[0]?.season || 1);
       const curE = p.current_episode;
-      if (curE === null || curE === undefined || (curE <= 0 && curS <= 1)) return null;
-      const epVal = Math.max(0, Number(curE) || 0);
-      const seasonObj = seasons.find((s) => Number(s.season) === Number(curS));
-      const total = seasonObj && seasonObj.episodes ? Number(seasonObj.episodes) : null;
-      const label = total && total > 0
-        ? `S${curS} · ${epVal} / ${total} episodes`
-        : `S${curS} · ${epVal} ep${epVal === 1 ? "" : "s"}`;
-      const pct = total && total > 0 ? Math.min(100, Math.max(0, (epVal / total) * 100)) : 0;
-      return { kind: "episodes", label, pct, hasTotal: Boolean(total && total > 0) };
+      const stats = seasons.map((s) => ({ s, ...getSeasonProgress(s, curS, curE) }));
+      const totalAcrossAll = stats.reduce((acc, x) => acc + (x.total || 0), 0);
+      const watchedTotal = stats.reduce((acc, x) => acc + x.watched, 0);
+      const completedSeasons = stats.filter((x) => x.done).length;
+      const anyProgress = watchedTotal > 0 || completedSeasons > 0 || (curE !== null && curE !== undefined && curE > 0);
+      if (!anyProgress && (curE === null || curE === undefined || curE <= 0) && curS <= 1) return null;
+
+      const activeStat = stats.find((x) => Number(x.s.season) === Number(curS));
+      const epVal = activeStat ? activeStat.watched : Math.max(0, Number(curE) || 0);
+      const total = activeStat ? activeStat.total : null;
+      const activeDone = activeStat ? activeStat.done : false;
+
+      let label;
+      let pct = 0;
+      let hasTotal = false;
+      if (seasons.length > 1 && epVal === 0 && !activeDone && (watchedTotal > 0 || completedSeasons > 0)) {
+        label = totalAcrossAll > 0
+          ? `${completedSeasons}/${seasons.length} seasons · ${watchedTotal} / ${totalAcrossAll} eps`
+          : `${completedSeasons}/${seasons.length} seasons watched`;
+        pct = totalAcrossAll > 0
+          ? Math.min(100, Math.max(0, (watchedTotal / totalAcrossAll) * 100))
+          : (completedSeasons / seasons.length) * 100;
+        hasTotal = true;
+      } else if (total && total > 0) {
+        label = activeDone
+          ? `S${curS} · ${epVal} / ${total} ✓`
+          : `S${curS} · ${epVal} / ${total} episodes`;
+        pct = Math.min(100, Math.max(0, (epVal / total) * 100));
+        hasTotal = true;
+      } else if (activeDone) {
+        label = `S${curS} · Watched ✓`;
+        pct = 100;
+        hasTotal = true;
+      } else {
+        label = `S${curS} · ${epVal} ep${epVal === 1 ? "" : "s"}`;
+      }
+      return { kind: "episodes", label, pct, hasTotal };
     }
 
     if (kind === "pages") {
@@ -2296,45 +2341,85 @@
 
     if (kind === "episodes") {
       const seasons = Array.isArray(p.seasons) ? [...p.seasons].sort((a, b) => a.season - b.season) : [];
-      let curS = p.current_season || (seasons[0]?.season || 1);
-      let curE = p.current_episode !== null && p.current_episode !== undefined ? Number(p.current_episode) : 0;
-      const activeSeasonObj = seasons.find((s) => Number(s.season) === Number(curS));
-      const seasonEps = activeSeasonObj && activeSeasonObj.episodes ? Number(activeSeasonObj.episodes) : null;
-      const totalAcrossAll = seasons.reduce((acc, s) => acc + (Number(s.episodes) || 0), 0);
-      const completedPrior = seasons
-        .filter((s) => Number(s.season) < Number(curS))
-        .reduce((acc, s) => acc + (Number(s.episodes) || 0), 0);
+      const curS = p.current_season || (seasons[0]?.season || 1);
+      const rawCurE = p.current_episode !== null && p.current_episode !== undefined ? Number(p.current_episode) : 0;
+      const seasonStats = seasons.map((s) => ({ s, ...getSeasonProgress(s, curS, rawCurE) }));
+      const activeStat = seasonStats.find((x) => Number(x.s.season) === Number(curS));
+      const activeSeasonObj = activeStat ? activeStat.s : null;
+      const curE = activeStat ? activeStat.watched : rawCurE;
+      const seasonEps = activeStat ? activeStat.total : null;
+      const activeDone = activeStat ? activeStat.done : false;
+
+      const totalAcrossAll = seasonStats.reduce((acc, x) => acc + (x.total || 0), 0);
+      const watchedAcrossAll = seasonStats.reduce((acc, x) => acc + x.watched, 0);
+      const completedSeasons = seasonStats.filter((x) => x.done).length;
 
       if (disp || seasonEps || seasons.length > 0) {
-        const rightNote = seasons.length > 1 && totalAcrossAll > 0
-          ? `${completedPrior + curE} / ${totalAcrossAll} total`
-          : (disp && disp.hasTotal ? `${Math.round(disp.pct)}%` : "");
+        const rightParts = [];
+        if (seasons.length > 1) {
+          if (completedSeasons > 0) rightParts.push(`${completedSeasons}/${seasons.length} seasons`);
+          if (totalAcrossAll > 0) rightParts.push(`${watchedAcrossAll} / ${totalAcrossAll} total`);
+        } else if (disp && disp.hasTotal) {
+          rightParts.push(`${Math.round(disp.pct)}%`);
+        }
+        const summaryLabel = activeDone && seasonEps
+          ? `S${curS} · ${curE} / ${seasonEps} episodes ✓`
+          : activeDone
+            ? `S${curS} · Watched ✓`
+            : seasonEps
+              ? `S${curS} · ${curE} / ${seasonEps} episodes`
+              : curE > 0
+                ? `S${curS} · ${curE} ep${curE === 1 ? "" : "s"}`
+                : `Season ${curS}`;
         section.appendChild(
           h("div", { className: "prog-panel-summary" }, [
-            h("span", {}, disp ? disp.label : (seasonEps ? `S${curS} · 0 / ${seasonEps} episodes` : `Season ${curS}`)),
-            rightNote ? h("span", { className: "prog-panel-sub" }, rightNote) : null,
+            h("span", {}, summaryLabel),
+            rightParts.length > 0 ? h("span", { className: "prog-panel-sub" }, rightParts.join(" · ")) : null,
           ])
         );
-        if (disp && disp.hasTotal) {
+        const barPct = seasons.length > 1 && totalAcrossAll > 0
+          ? Math.min(100, Math.max(0, (watchedAcrossAll / totalAcrossAll) * 100))
+          : (seasonEps && seasonEps > 0 ? Math.min(100, Math.max(0, (curE / seasonEps) * 100)) : (activeDone ? 100 : 0));
+        if ((seasons.length > 1 && totalAcrossAll > 0) || (seasonEps && seasonEps > 0) || activeDone) {
           section.appendChild(h("div", { className: "prog-panel-bar" }, [
-            h("div", { className: "prog-panel-fill", style: `width: ${disp.pct.toFixed(1)}%` }),
+            h("div", { className: "prog-panel-fill", style: `width: ${barPct.toFixed(1)}%` }),
           ]));
         }
       }
 
       if (seasons.length > 0) {
         const pills = h("div", { className: "prog-seasons-pills" });
-        for (const s of seasons) {
+        for (const st of seasonStats) {
+          const s = st.s;
+          const isActive = Number(s.season) === Number(curS);
+          const pillClasses = ["season-pill"];
+          if (isActive) pillClasses.push("active");
+          if (st.done) pillClasses.push("done");
+          else if (st.partial) pillClasses.push("partial");
+
+          let pillText;
+          if (st.done) {
+            pillText = st.total ? `S${s.season} ✓ ${st.watched}/${st.total}` : `S${s.season} ✓`;
+          } else if (st.partial) {
+            pillText = st.total ? `S${s.season} · ${st.watched}/${st.total}` : `S${s.season} · ${st.watched}`;
+          } else {
+            pillText = st.total ? `S${s.season} · 0/${st.total}` : `S${s.season}`;
+          }
+          const titleParts = [s.title || `Season ${s.season}`];
+          if (st.done) titleParts.push("Watched");
+          else if (st.partial) titleParts.push(`${st.watched}${st.total ? ` / ${st.total}` : ""} watched`);
+          else titleParts.push("Unwatched");
+
           pills.appendChild(
             h("button", {
               type: "button",
-              className: `season-pill${Number(s.season) === Number(curS) ? " active" : ""}`,
-              title: s.title || `Season ${s.season}`,
+              className: pillClasses.join(" "),
+              title: titleParts.join(" — "),
               onClick: () => {
                 if (!state.serverOnline) return;
-                saveProgress(item, { current_season: s.season, current_episode: 0, seasons }, `Switched to Season ${s.season}`);
+                saveProgress(item, { current_season: s.season }, `Viewing Season ${s.season}`);
               },
-            }, s.episodes ? `S${s.season} · ${s.episodes} eps` : `S${s.season}`)
+            }, pillText)
           );
         }
         section.appendChild(pills);
@@ -2344,7 +2429,7 @@
         const epInput = h("input", { type: "number", min: 0, max: 9999, value: String(curE), "aria-label": "Episodes watched" });
         const commitEp = async (nextEp) => {
           const clamped = seasonEps ? Math.min(seasonEps, Math.max(0, nextEp)) : Math.max(0, nextEp);
-          await saveProgress(item, { current_season: curS, current_episode: clamped, seasons }, `S${curS} · Ep ${clamped} saved`);
+          await saveProgress(item, { current_season: curS, current_episode: clamped }, `S${curS} · Ep ${clamped} saved`);
         };
         section.appendChild(
           h("div", { className: "prog-controls-row", style: "align-items: center;" }, [
@@ -2353,12 +2438,24 @@
               epInput,
               h("button", { type: "button", title: "Next episode", onClick: () => commitEp(curE + 1) }, "+"),
             ]),
-            h("span", { className: "prog-panel-sub" }, seasonEps ? `of ${seasonEps} episodes in S${curS}` : `episodes in S${curS}`),
+            h("span", { className: "prog-panel-sub" }, seasonEps ? `of ${seasonEps} in S${curS}` : `in S${curS}`),
             h("button", {
               type: "button",
               className: "mini-btn primary",
               onClick: () => commitEp(parseInt(epInput.value, 10) || 0),
             }, "Save"),
+            h("button", {
+              type: "button",
+              className: "mini-btn",
+              title: activeDone ? `Mark Season ${curS} unwatched` : `Mark Season ${curS} watched`,
+              onClick: async () => {
+                if (activeDone) {
+                  await saveProgress(item, { current_season: curS, completed: false, reset_episodes: true }, `S${curS} reset`);
+                } else {
+                  await saveProgress(item, { current_season: curS, completed: true }, `S${curS} marked watched`);
+                }
+              },
+            }, activeDone ? `Reset S${curS}` : `Mark S${curS} watched`),
             h("button", {
               type: "button",
               className: "modal-section-toggle",
@@ -2415,9 +2512,14 @@
                   onClick: async () => {
                     const cleaned = draftSeasons
                       .filter((x) => Number(x.season) >= 1)
-                      .map((x) => ({ season: Number(x.season), episodes: x.episodes ? Number(x.episodes) : null, title: x.title || undefined, manual: true }));
+                      .map((x) => {
+                        const out = { season: Number(x.season), episodes: x.episodes ? Number(x.episodes) : null, title: x.title || undefined, manual: true };
+                        if (x.watched_episodes !== undefined && x.watched_episodes !== null) out.watched_episodes = Number(x.watched_episodes);
+                        if (x.completed === true) out.completed = true;
+                        return out;
+                      });
                     state.showSeasonsEditor = false;
-                    await saveProgress(item, { seasons: cleaned, current_season: curS, current_episode: curE }, "Seasons updated");
+                    await saveProgress(item, { seasons: cleaned, current_season: curS }, "Seasons updated");
                   },
                 }, "Save seasons"),
               ])
@@ -2603,7 +2705,9 @@
               eSel, eDate, eNote,
               h("button", {
                 type: "button",
-                className: "mini-btn primary",
+                className: "circle-action-btn is-confirm",
+                title: "Save",
+                "aria-label": "Save",
                 onClick: async () => {
                   const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/history/${i}`, {
                     method: "PATCH",
@@ -2617,12 +2721,14 @@
                     showToast(data.error || "Update failed", true);
                   }
                 },
-              }, "Save"),
+              }, [svgIcon(["M20 6L9 17l-5-5"], 14)]),
               h("button", {
                 type: "button",
-                className: "mini-btn",
+                className: "circle-action-btn is-cancel",
+                title: "Cancel",
+                "aria-label": "Cancel",
                 onClick: () => { state.editingHistoryIdx = null; renderModal(item); },
-              }, "Cancel"),
+              }, [svgIcon(["M18 6L6 18", "M6 6l12 12"], 14)]),
             ]),
           ])
         );
@@ -2792,7 +2898,9 @@
       const customLbl = h("input", { className: "mini-input", type: "text", placeholder: "Label (auto)", style: "width: 110px;" });
       const saveBtn = h("button", {
         type: "button",
-        className: "mini-btn primary",
+        className: "circle-action-btn is-confirm",
+        title: "Save link",
+        "aria-label": "Save link",
         onClick: async () => {
           const u = safeHttpUrl(urlIn.value);
           if (!u) { showToast("Enter a valid http/https URL", true); return; }
@@ -2808,7 +2916,7 @@
             showToast(data.error || "Could not add link", true);
           }
         },
-      }, "Save");
+      }, [svgIcon(["M20 6L9 17l-5-5"], 14)]);
       section.appendChild(h("div", { className: "status-update-row" }, [urlIn, kindSel, customLbl, previewTag, saveBtn]));
     }
     return section;

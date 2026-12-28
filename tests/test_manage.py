@@ -630,6 +630,7 @@ class ManageV2Tests(unittest.TestCase):
         ]}))
         self.assertEqual(len(item_sr["progress"]["seasons"]), 3)
         self.assertEqual(item_sr["progress"]["current_episode"], 7)
+        self.assertEqual(item_sr["progress"]["seasons"][0]["watched_episodes"], 7)
 
         # Book dual-set pages (Roman preface + main pages)
         _, bk = self.run_cli(["add", "--type", "book", "--title", "Thinking Fast and Slow", "--no-fetch"])
@@ -706,6 +707,84 @@ class ManageV2Tests(unittest.TestCase):
         self.assertEqual(item["aspect"], "landscape")
         self.assertIsNone(item.get("diagram_spec"))
         self.assertTrue(manage.resolve_storage_path(item["thumbnail"]).exists())
+
+    def test_per_season_progress_out_of_order(self):
+        _, an = self.run_cli(["add", "--type", "anime", "--title", "Jujutsu Kaisen", "--no-fetch"])
+        # Seed 3 seasons (S3 with unknown episode count)
+        manage.update_item_progress(an["id"], {
+            "seasons": [
+                {"season": 1, "episodes": 24, "title": "Season 1"},
+                {"season": 2, "episodes": 23, "title": "Hidden Inventory / Shibuya"},
+                {"season": 3, "episodes": None, "title": "Culling Game"},
+            ],
+            "current_season": 2,
+            "current_episode": 23,
+        })
+        cat_item = next(x for x in manage.load_catalog()["items"] if x["id"] == an["id"])
+        seasons = {s["season"]: s for s in cat_item["progress"]["seasons"]}
+        self.assertNotIn("watched_episodes", seasons[1])
+        self.assertFalse(seasons[1].get("completed", False))
+        self.assertEqual(seasons[2]["watched_episodes"], 23)
+        self.assertTrue(seasons[2]["completed"])
+
+        # Switch to Season 1 without specifying episode — loads 0, keeps S2 complete
+        res_s1 = manage.update_item_progress(an["id"], {"current_season": 1})
+        self.assertEqual(res_s1["progress"]["current_season"], 1)
+        self.assertEqual(res_s1["progress"]["current_episode"], 0)
+        seasons = {s["season"]: s for s in res_s1["progress"]["seasons"]}
+        self.assertEqual(seasons[2]["watched_episodes"], 23)
+        self.assertTrue(seasons[2]["completed"])
+
+        # Watch 5 episodes of Season 1, then switch back to Season 2
+        manage.update_item_progress(an["id"], {"current_season": 1, "current_episode": 5})
+        res_back = manage.update_item_progress(an["id"], {"current_season": 2})
+        self.assertEqual(res_back["progress"]["current_episode"], 23)
+        seasons = {s["season"]: s for s in res_back["progress"]["seasons"]}
+        self.assertEqual(seasons[1]["watched_episodes"], 5)
+        self.assertFalse(seasons[1].get("completed", False))
+        self.assertEqual(seasons[2]["watched_episodes"], 23)
+        self.assertTrue(seasons[2]["completed"])
+
+        # Updating season metadata preserves per-season progress
+        res_meta = manage.update_item_progress(an["id"], {
+            "seasons": [
+                {"season": 1, "episodes": 24, "title": "S1 Renamed", "manual": True},
+                {"season": 2, "episodes": 23, "title": "S2 Shibuya", "manual": True},
+                {"season": 3, "episodes": None, "title": "Culling Game", "manual": True},
+            ],
+            "current_season": 2,
+        })
+        seasons = {s["season"]: s for s in res_meta["progress"]["seasons"]}
+        self.assertEqual(seasons[1]["watched_episodes"], 5)
+        self.assertEqual(seasons[2]["watched_episodes"], 23)
+        self.assertTrue(seasons[2]["completed"])
+
+        # CLI --mark-complete / --mark-unwatched works even when episode count is unknown
+        _, cli_done = self.run_cli(["progress", an["id"], "--season", "3", "--mark-complete"])
+        seasons = {s["season"]: s for s in cli_done["progress"]["seasons"]}
+        self.assertTrue(seasons[3]["completed"])
+        self.assertEqual(seasons[1]["watched_episodes"], 5)
+        self.assertEqual(seasons[2]["watched_episodes"], 23)
+
+        _, cli_reset = self.run_cli(["progress", an["id"], "--season", "3", "--mark-unwatched"])
+        seasons = {s["season"]: s for s in cli_reset["progress"]["seasons"]}
+        self.assertFalse(seasons[3].get("completed", False))
+        self.assertEqual(seasons[1]["watched_episodes"], 5)
+        self.assertEqual(seasons[2]["watched_episodes"], 23)
+
+        # Auto-fetch merge preserves per-season watched_episodes & completed
+        cat_item = next(x for x in manage.load_catalog()["items"] if x["id"] == an["id"])
+        self.assertTrue(manage.merge_fetched_progress(cat_item, {"seasons": [
+            {"season": 1, "episodes": 24},
+            {"season": 2, "episodes": 23},
+            {"season": 3, "episodes": 12},
+            {"season": 4, "episodes": 12},
+        ]}))
+        seasons = {s["season"]: s for s in cat_item["progress"]["seasons"]}
+        self.assertEqual(seasons[1]["watched_episodes"], 5)
+        self.assertEqual(seasons[2]["watched_episodes"], 23)
+        self.assertTrue(seasons[2]["completed"])
+        self.assertIn(4, seasons)
 
 
 if __name__ == "__main__":
