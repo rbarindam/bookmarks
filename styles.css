@@ -2957,6 +2957,17 @@ body.has-dragging .fab-trash {
 .md-tool-btn.is-italic { font-style: italic; font-family: Georgia, serif; }
 .md-tool-btn.is-heading { font-weight: 700; font-size: 11px; }
 .md-tool-btn.is-mono { font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; }
+.md-tool-btn.is-link { display: inline-flex; align-items: center; justify-content: center; }
+.md-link-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 75%, var(--surface-soft)); }
+.md-link-bar[hidden] { display: none; }
+.md-link-input { flex: 1 1 120px; min-width: 100px; height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 12px; outline: none; }
+.md-link-input.is-url { flex: 2 1 180px; }
+.md-link-input:focus { border-color: var(--brand); }
+.md-link-btn { height: 26px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.md-link-btn:hover { background: var(--surface-hover); color: var(--ink); }
+.md-link-btn.is-insert { border-color: var(--brand); background: var(--brand); color: #ffffff; }
+.md-link-btn.is-insert:hover { filter: brightness(1.06); color: #ffffff; }
+.md-link-err { flex: 1 0 100%; font-size: 11px; color: var(--danger); }
 .md-mode-switch { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--surface-soft); border: 1px solid var(--line); margin-left: auto; }
 .md-mode-btn { height: 20px; padding: 0 8px; border: none; border-radius: 5px; background: transparent; color: var(--ink-3); font-family: var(--font-mono); font-size: 10px; font-weight: 600; cursor: pointer; }
 .md-mode-btn.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-soft); }

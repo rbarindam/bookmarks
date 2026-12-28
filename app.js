@@ -3414,12 +3414,85 @@
       if (mod && key === "b") { e.preventDefault(); wrapSelection("**", "**", "bold"); return; }
       if (mod && key === "i") { e.preventDefault(); wrapSelection("_", "_", "italic"); return; }
       if (mod && key === "e") { e.preventDefault(); wrapSelection("`", "`", "code"); return; }
+      if (mod && key === "k") { e.preventDefault(); openLinkBar(); return; }
       if (e.key === "Enter" && !e.isComposing && !composing && !mod && !e.shiftKey) {
         e.preventDefault();
         const st = readDomState();
         applyEdit(st.value.slice(0, st.start) + "\n" + st.value.slice(st.end), st.start + 1);
       }
     });
+
+    let savedSel = null;
+    const linkTextIn = h("input", { type: "text", className: "md-link-input", placeholder: "Label (optional)", "aria-label": "Link label" });
+    const linkUrlIn = h("input", { type: "url", className: "md-link-input is-url", placeholder: "https://…", "aria-label": "Link URL" });
+    const linkErr = h("span", { className: "md-link-err", hidden: true });
+    const linkBar = h("div", { className: "md-link-bar", hidden: true });
+
+    const closeLinkBar = ({ refocus = false } = {}) => {
+      linkBar.hidden = true;
+      linkErr.hidden = true;
+      linkErr.textContent = "";
+      if (refocus && !isPreview) {
+        surface.focus();
+        if (savedSel) setSel(savedSel.start, savedSel.end);
+      }
+      savedSel = null;
+    };
+
+    const insertLinkFromBar = () => {
+      const rawUrl = linkUrlIn.value.trim();
+      const candidate = rawUrl && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawUrl) && rawUrl.includes(".") ? `https://${rawUrl}` : rawUrl;
+      const safe = safeHttpUrl(candidate);
+      if (!safe) {
+        linkErr.textContent = "Enter a valid http(s) URL";
+        linkErr.hidden = false;
+        linkUrlIn.focus();
+        return;
+      }
+      const lbl = linkTextIn.value.trim() || deriveLinkLabel(safe);
+      const st = savedSel || { value: currentValue, start: currentValue.length, end: currentValue.length };
+      const md = `[${lbl}](${safe})`;
+      const next = st.value.slice(0, st.start) + md + st.value.slice(st.end);
+      const caret = st.start + md.length;
+      linkBar.hidden = true;
+      linkErr.hidden = true;
+      savedSel = null;
+      applyEdit(next, caret, caret);
+    };
+
+    const openLinkBar = () => {
+      if (!linkBar.hidden) { closeLinkBar({ refocus: true }); return; }
+      if (isPreview) setMode(false);
+      savedSel = readDomState();
+      const selected = savedSel.value.slice(savedSel.start, savedSel.end).trim();
+      const selUrl = safeHttpUrl(selected);
+      linkErr.hidden = true;
+      linkErr.textContent = "";
+      if (selUrl) {
+        linkTextIn.value = "";
+        linkUrlIn.value = selUrl;
+        linkBar.hidden = false;
+        linkTextIn.focus();
+      } else {
+        linkTextIn.value = selected;
+        linkUrlIn.value = "";
+        linkBar.hidden = false;
+        linkUrlIn.focus();
+      }
+    };
+
+    for (const inp of [linkTextIn, linkUrlIn]) {
+      inp.addEventListener("input", () => { if (!linkErr.hidden) { linkErr.hidden = true; linkErr.textContent = ""; } });
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); insertLinkFromBar(); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeLinkBar({ refocus: true }); }
+      });
+    }
+    linkBar.appendChild(linkTextIn);
+    linkBar.appendChild(linkUrlIn);
+    linkBar.appendChild(h("button", { type: "button", className: "md-link-btn is-insert", onClick: insertLinkFromBar }, "Insert"));
+    linkBar.appendChild(h("button", { type: "button", className: "md-link-btn", onClick: () => closeLinkBar({ refocus: true }) }, "Cancel"));
+    linkBar.appendChild(linkErr);
 
     const writeTab = h("button", { type: "button", className: "md-mode-btn active", onClick: () => setMode(false) }, "Write");
     const previewTab = h("button", { type: "button", className: "md-mode-btn", onClick: () => setMode(true) }, "Preview");
@@ -3430,6 +3503,7 @@
       mkTool("B", "Bold (⌘B)", () => wrapSelection("**", "**", "bold"), "is-bold"),
       mkTool("I", "Italic (⌘I)", () => wrapSelection("_", "_", "italic"), "is-italic"),
       mkTool("</>", "Code (⌘E)", () => wrapSelection("`", "`", "code"), "is-mono"),
+      mkTool(svgIcon(["M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71", "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"], 13), "Insert link (⌘K)", openLinkBar, "is-link"),
       mkTool("•", "Bullet list", () => toggleLinePrefix("- ")),
       mkTool("☐", "Checklist", () => toggleLinePrefix("- [ ] ")),
       mkTool("❝", "Quote", () => toggleLinePrefix("> ")),
@@ -3442,6 +3516,7 @@
       surface.hidden = isPreview;
       preview.hidden = !isPreview;
       toolGroup.hidden = isPreview;
+      if (isPreview) closeLinkBar();
       if (isPreview) {
         preview.innerHTML = "";
         if (currentValue.trim()) preview.appendChild(renderMarkdown(currentValue));
@@ -3451,6 +3526,7 @@
 
     const el = h("div", { className: "md-editor" }, [
       h("div", { className: "md-editor-toolbar" }, [toolGroup, h("div", { className: "md-mode-switch" }, [writeTab, previewTab])]),
+      linkBar,
       surface,
       preview,
     ]);
