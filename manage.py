@@ -2081,12 +2081,28 @@ def fetch_apple_music_preview(url: str) -> Optional[Dict[str, str]]:
     return result
 
 
+def is_youtube_shorts_url(url: str) -> bool:
+    parts = urllib.parse.urlsplit(str(url or "").strip())
+    host = (parts.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if host.startswith("m."):
+        host = host[2:]
+    return host in {"youtube.com", "youtube-nocookie.com"} and bool(
+        re.match(r"^/shorts/[^/?#]+", parts.path or "")
+    )
+
+
 def fetch_page_preview(url: str) -> Dict[str, str]:
     result: Dict[str, str] = {}
     yt_id = extract_youtube_id(url)
     if yt_id:
-        result["image_url"] = f"https://i.ytimg.com/vi/{yt_id}/maxresdefault.jpg"
-        result["fallback_image_url"] = f"https://i.ytimg.com/vi/{yt_id}/hqdefault.jpg"
+        if is_youtube_shorts_url(url):
+            result["image_url"] = f"https://i.ytimg.com/vi/{yt_id}/oardefault.jpg"
+            result["fallback_image_url"] = f"https://i.ytimg.com/vi/{yt_id}/maxresdefault.jpg"
+        else:
+            result["image_url"] = f"https://i.ytimg.com/vi/{yt_id}/maxresdefault.jpg"
+            result["fallback_image_url"] = f"https://i.ytimg.com/vi/{yt_id}/hqdefault.jpg"
         result["source"] = "youtube"
         try:
             oembed_url = "https://www.youtube.com/oembed?format=json&url=" + urllib.parse.quote(url, safe="")
