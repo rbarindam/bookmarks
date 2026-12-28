@@ -582,6 +582,131 @@ class ManageV2Tests(unittest.TestCase):
                 args = mock_popen.call_args[0][0]
                 self.assertEqual(args, ["open", "-a", "/Applications/Firefox.app", "--", "https://example.com/page"])
 
+    def test_roman_and_duration_helpers(self):
+        self.assertEqual(manage.int_to_roman(12), "xii")
+        self.assertEqual(manage.int_to_roman(24), "xxiv")
+        self.assertEqual(manage.int_to_roman(49), "xlix")
+        self.assertEqual(manage.parse_roman_or_int("XII"), 12)
+        self.assertEqual(manage.parse_roman_or_int("xxiv"), 24)
+        self.assertEqual(manage.parse_roman_or_int("18"), 18)
+        self.assertEqual(manage.parse_roman_or_int("0", allow_zero=True), 0)
+        with self.assertRaises(manage.CatalogError):
+            manage.parse_roman_or_int("abc")
+
+        self.assertEqual(manage.parse_duration_to_seconds("12:45"), 765)
+        self.assertEqual(manage.parse_duration_to_seconds("1:05:30"), 3930)
+        self.assertEqual(manage.parse_duration_to_seconds("PT1H2M5S"), 3725)
+        self.assertEqual(manage.parse_duration_to_seconds("1 hr 46 min"), 6360)
+        self.assertEqual(manage.format_seconds_clock(765), "12:45")
+        self.assertEqual(manage.format_seconds_clock(3930), "1:05:30")
+
+    def test_progress_tracking_and_merge_preserves_user_values(self):
+        # Movie / video time tracking
+        _, mv = self.run_cli(["add", "--type", "movie", "--title", "Hidden Figures", "--no-fetch"])
+        res = manage.update_item_progress(mv["id"], {"current_seconds": "45:10", "total_seconds": "2:07:00"})
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["progress"], {"kind": "time", "current_seconds": 2710, "total_seconds": 7620})
+
+        # Auto-fetch merge does NOT overwrite existing total_seconds
+        item = next(x for x in manage.load_catalog()["items"] if x["id"] == mv["id"])
+        self.assertFalse(manage.merge_fetched_progress(item, {"duration_seconds": 9999}))
+        self.assertEqual(item["progress"]["total_seconds"], 7620)
+
+        # Series multi-season tracking
+        _, sr = self.run_cli(["add", "--type", "series", "--title", "The Twilight Zone", "--no-fetch"])
+        res_s = manage.update_item_progress(sr["id"], {
+            "current_season": 1,
+            "current_episode": 7,
+            "seasons": [{"season": 1, "episodes": 36}, {"season": 2, "episodes": 29}],
+        })
+        self.assertEqual(res_s["progress"]["current_episode"], 7)
+        self.assertEqual(len(res_s["progress"]["seasons"]), 2)
+        item_sr = next(x for x in manage.load_catalog()["items"] if x["id"] == sr["id"])
+        # Adding a newly aired season preserves user progress
+        self.assertTrue(manage.merge_fetched_progress(item_sr, {"seasons": [
+            {"season": 1, "episodes": 36},
+            {"season": 2, "episodes": 29},
+            {"season": 3, "episodes": 37},
+        ]}))
+        self.assertEqual(len(item_sr["progress"]["seasons"]), 3)
+        self.assertEqual(item_sr["progress"]["current_episode"], 7)
+
+        # Book dual-set pages (Roman preface + main pages)
+        _, bk = self.run_cli(["add", "--type", "book", "--title", "Thinking Fast and Slow", "--no-fetch"])
+        res_b = manage.update_item_progress(bk["id"], {
+            "current_preface": "xii",
+            "total_preface": "xxiv",
+            "current_page": 42,
+            "total_pages": 499,
+        })
+        self.assertEqual(res_b["progress"], {
+            "kind": "pages",
+            "current_preface": 12,
+            "total_preface": 24,
+            "current_page": 42,
+            "total_pages": 499,
+        })
+
+    def test_folder_meta_and_migrate_v3(self):
+        manage.save_catalog([
+            {
+                "id": "bk-1",
+                "title": "Random Walk",
+                "type": "book",
+                "folder": "Books",
+                "status": "in-progress",
+                "meta": "Burton Malkiel · 440p",
+                "thumbnail": "assets/thumbnails/bk-1.svg",
+                "added_at": "2026-12-20T00:00:00+05:30",
+                "updated_at": "2026-12-20T00:00:00+05:30",
+            },
+            {
+                "id": "an-1",
+                "title": "Plunderer",
+                "type": "anime",
+                "folder": "Anime",
+                "status": "wishlisted",
+                "meta": "TV · 24 eps · Finished",
+                "thumbnail": "assets/thumbnails/an-1.svg",
+                "added_at": "2026-12-20T00:00:00+05:30",
+                "updated_at": "2026-12-20T00:00:00+05:30",
+            },
+        ], version=2)
+        res = manage.migrate_v3()
+        self.assertEqual(res["status"], "migrated")
+        cat = manage.load_catalog()
+        self.assertEqual(cat["version"], 3)
+        by_id = {x["id"]: x for x in cat["items"]}
+        self.assertEqual(by_id["bk-1"]["progress"]["total_pages"], 440)
+        self.assertEqual(by_id["an-1"]["progress"]["seasons"], [{"season": 1, "episodes": 24}])
+
+        fm = manage.set_folder_description("Books", "My curated reading list.")
+        self.assertTrue(fm["ok"])
+        # save_catalog without explicit folder_meta preserves it!
+        manage.save_catalog(cat["items"], version=3)
+        self.assertEqual(manage.load_catalog()["folder_meta"]["Books"]["description"], "My curated reading list.")
+
+    def test_app_splash_styles_and_add_uses_splash(self):
+        self.assertGreaterEqual(len(manage.APP_SPLASH_STYLES), 10)
+        self.assertLessEqual(len(manage.APP_SPLASH_STYLES), 15)
+        for style in manage.APP_SPLASH_STYLES:
+            raw, sid = manage.render_app_splash_svg("Focus & Flow <2>", style_id=style["id"])
+            self.assertEqual(sid, style["id"])
+            root = ET.fromstring(raw.decode("utf-8"))
+            self.assertTrue(root.tag.endswith("svg"))
+            text = raw.decode("utf-8")
+            self.assertIn("Focus &amp; Flow", text)
+            self.assertIn("APP IDEA", text)
+
+        _, app_res = self.run_cli(["add", "--type", "app", "--title", "Habit Studio", "--no-fetch"])
+        self.assertEqual(app_res["status"], "created")
+        item = next(x for x in manage.load_catalog()["items"] if x["id"] == app_res["id"])
+        self.assertEqual(item["thumbnail_kind"], "splash")
+        self.assertEqual(item["thumbnail_source"], "splash-screen")
+        self.assertEqual(item["aspect"], "landscape")
+        self.assertIsNone(item.get("diagram_spec"))
+        self.assertTrue(manage.resolve_storage_path(item["thumbnail"]).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

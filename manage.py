@@ -27,6 +27,7 @@ import html.parser
 import ipaddress
 import json
 import os
+import random
 import re
 import shutil
 import socket
@@ -55,7 +56,7 @@ THUMBNAILS_DIR = STORAGE_DIR / "assets" / "thumbnails"
 PRIVATE_THUMBNAILS_DIR = THUMBNAILS_DIR / ".private"
 UNDO_DIR = DATA_DIR / "undo"
 MAX_UNDO_SNAPSHOTS = 10
-CATALOG_VERSION = 2
+CATALOG_VERSION = 3
 CATALOG_LOCK = threading.RLock()
 
 USER_AGENT = (
@@ -421,6 +422,316 @@ class CatalogError(Exception):
 
 def now_iso() -> str:
     return datetime.now().astimezone().replace(microsecond=0).isoformat()
+
+
+# ---------------------------------------------------------------------------
+# Progress tracking helpers (schema v3): time, multi-season episodes, pages
+# ---------------------------------------------------------------------------
+
+_ROMAN_PAIRS = (
+    (1000, "m"), (900, "cm"), (500, "d"), (400, "cd"),
+    (100, "c"), (90, "xc"), (50, "l"), (40, "xl"),
+    (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i"),
+)
+_ROMAN_VALUES = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
+_ROMAN_STRICT_RE = re.compile(
+    r"^m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$",
+    re.I,
+)
+
+
+def int_to_roman(num: int) -> str:
+    if not isinstance(num, int) or num <= 0 or num > 3999:
+        return str(num)
+    rem = num
+    out: List[str] = []
+    for val, sym in _ROMAN_PAIRS:
+        cnt, rem = divmod(rem, val)
+        if cnt:
+            out.append(sym * cnt)
+    return "".join(out)
+
+
+def parse_roman_or_int(raw: Any, *, allow_zero: bool = True) -> Optional[int]:
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        n = int(raw)
+        if n < 0 or (n == 0 and not allow_zero) or n > 99999:
+            raise CatalogError(f"Invalid page number: {raw}")
+        return n
+    s = str(raw).strip().lower()
+    if not s:
+        return None
+    if re.fullmatch(r"\d+", s):
+        n = int(s)
+        if n == 0 and not allow_zero:
+            raise CatalogError(f"Invalid page number: {raw}")
+        return n
+    if not _ROMAN_STRICT_RE.match(s):
+        raise CatalogError(f"Invalid Roman numeral or page number: '{raw}'")
+    total = 0
+    prev = 0
+    for ch in reversed(s):
+        val = _ROMAN_VALUES[ch]
+        if val < prev:
+            total -= val
+        else:
+            total += val
+            prev = val
+    if total <= 0 or total > 3999:
+        raise CatalogError(f"Invalid Roman numeral: '{raw}'")
+    return total
+
+
+def parse_duration_to_seconds(raw: Any) -> Optional[int]:
+    """Parse clock ('1:23:45', '12:45'), ISO-8601 ('PT1H23M45S'), or prose ('1 hr 46 min', '45m', '120') into seconds."""
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        n = int(round(float(raw)))
+        return n if n >= 0 else None
+    s = str(raw).strip()
+    if not s:
+        return None
+    # Pure integer -> seconds
+    if re.fullmatch(r"\d+", s):
+        return int(s)
+    # Clock format H:MM:SS or M:SS
+    m_clock = re.fullmatch(r"(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?", s)
+    if m_clock:
+        a = int(m_clock.group(1))
+        b = int(m_clock.group(2))
+        c = int(m_clock.group(3)) if m_clock.group(3) is not None else None
+        if c is not None:
+            return a * 3600 + b * 60 + c
+        return a * 60 + b
+    # ISO-8601 PT#H#M#S
+    m_iso = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", s, re.I)
+    if m_iso and any(m_iso.groups()):
+        days = int(m_iso.group(1) or 0)
+        hrs = int(m_iso.group(2) or 0)
+        mins = int(m_iso.group(3) or 0)
+        secs = int(m_iso.group(4) or 0)
+        total = days * 86400 + hrs * 3600 + mins * 60 + secs
+        return total if total > 0 else None
+    # Prose: e.g. '1 hr 46 min', '2h 10m', '24 min per ep', '95 mins', '30s'
+    low = s.lower()
+    if "unknown" in low:
+        return None
+    h_m = re.search(r"(\d+)\s*(?:h|hr|hrs|hour|hours)\b", low)
+    m_m = re.search(r"(\d+)\s*(?:m|min|mins|minute|minutes)\b", low)
+    s_m = re.search(r"(\d+)\s*(?:s|sec|secs|second|seconds)\b", low)
+    if h_m or m_m or s_m:
+        total = (
+            int(h_m.group(1) if h_m else 0) * 3600
+            + int(m_m.group(1) if m_m else 0) * 60
+            + int(s_m.group(1) if s_m else 0)
+        )
+        return total if total > 0 else None
+    raise CatalogError(f"Could not parse duration '{raw}'. Use HH:MM:SS, MM:SS, '1h 45m', or seconds.")
+
+
+def format_seconds_clock(secs: int) -> str:
+    s = max(0, int(secs))
+    hrs, rem = divmod(s, 3600)
+    mins, sec = divmod(rem, 60)
+    if hrs > 0:
+        return f"{hrs}:{mins:02d}:{sec:02d}"
+    return f"{mins}:{sec:02d}"
+
+
+def progress_kind_for_type(item_type: str) -> Optional[str]:
+    t = str(item_type or "").lower()
+    if t in {"movie", "anime-movie", "video", "audio", "podcast"}:
+        return "time"
+    if t in {"series", "anime"}:
+        return "episodes"
+    if t == "book":
+        return "pages"
+    return None
+
+
+def _normalize_season_entry(raw: Any, fallback_idx: int) -> Optional[Dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return None
+    raw_num = raw.get("season", raw.get("number", fallback_idx))
+    try:
+        s_num = int(raw_num)
+    except (TypeError, ValueError):
+        return None
+    if s_num <= 0:
+        return None
+    eps_raw = raw.get("episodes", raw.get("episodeOrder"))
+    eps: Optional[int] = None
+    if eps_raw not in (None, ""):
+        try:
+            eps_val = int(eps_raw)
+            if eps_val > 0:
+                eps = eps_val
+        except (TypeError, ValueError):
+            pass
+    entry: Dict[str, Any] = {"season": s_num, "episodes": eps}
+    title = str(raw.get("title") or raw.get("name") or "").strip()
+    if title:
+        entry["title"] = title[:120]
+    if raw.get("manual"):
+        entry["manual"] = True
+    return entry
+
+
+def normalize_progress(raw: Any, item_type: str) -> Optional[Dict[str, Any]]:
+    if not raw or not isinstance(raw, dict):
+        return None
+    kind = progress_kind_for_type(item_type) or str(raw.get("kind") or "").lower()
+    if kind == "time":
+        cur_raw = raw.get("current_seconds")
+        tot_raw = raw.get("total_seconds")
+        cur = parse_duration_to_seconds(cur_raw) if cur_raw not in (None, "") else None
+        tot = parse_duration_to_seconds(tot_raw) if tot_raw not in (None, "") else None
+        if tot is not None and tot <= 0:
+            tot = None
+        if cur is None and tot is None:
+            return None
+        return {"kind": "time", "current_seconds": cur, "total_seconds": tot}
+    if kind == "episodes":
+        seasons_by_num: Dict[int, Dict[str, Any]] = {}
+        for idx, s in enumerate(raw.get("seasons") or [], start=1):
+            norm = _normalize_season_entry(s, idx)
+            if norm:
+                seasons_by_num[norm["season"]] = norm
+        seasons = [seasons_by_num[k] for k in sorted(seasons_by_num)]
+        cs_raw = raw.get("current_season")
+        ce_raw = raw.get("current_episode")
+        cur_s: Optional[int] = None
+        cur_e: Optional[int] = None
+        if cs_raw not in (None, ""):
+            try:
+                v = int(cs_raw)
+                if v >= 1:
+                    cur_s = v
+            except (TypeError, ValueError):
+                raise CatalogError(f"Invalid current_season: {cs_raw}")
+        if ce_raw not in (None, ""):
+            try:
+                v = int(ce_raw)
+                if v >= 0:
+                    cur_e = v
+            except (TypeError, ValueError):
+                raise CatalogError(f"Invalid current_episode: {ce_raw}")
+        if cur_s is None and cur_e is not None:
+            cur_s = seasons[0]["season"] if seasons else 1
+        if not seasons and cur_s is None and cur_e is None:
+            return None
+        return {
+            "kind": "episodes",
+            "current_season": cur_s,
+            "current_episode": cur_e,
+            "seasons": seasons,
+        }
+    if kind == "pages":
+        cur_pref = parse_roman_or_int(raw.get("current_preface"), allow_zero=True)
+        tot_pref = parse_roman_or_int(raw.get("total_preface"), allow_zero=False)
+        cur_page = parse_roman_or_int(raw.get("current_page"), allow_zero=True)
+        tot_page = parse_roman_or_int(raw.get("total_pages"), allow_zero=False)
+        if all(v is None for v in (cur_pref, tot_pref, cur_page, tot_page)):
+            return None
+        return {
+            "kind": "pages",
+            "current_preface": cur_pref,
+            "total_preface": tot_pref,
+            "current_page": cur_page,
+            "total_pages": tot_page,
+        }
+    return None
+
+
+def merge_fetched_progress(item: Dict[str, Any], enriched: Dict[str, Any]) -> bool:
+    """Merge auto-fetched duration/seasons/total_pages without overwriting user values."""
+    item_type = str(item.get("type") or "link")
+    kind = progress_kind_for_type(item_type)
+    if not kind:
+        return False
+    cur = normalize_progress(item.get("progress"), item_type)
+    changed = False
+
+    if kind == "time":
+        dur = enriched.get("duration_seconds")
+        if dur and int(dur) > 0:
+            dur_int = int(dur)
+            if not cur:
+                item["progress"] = {"kind": "time", "current_seconds": None, "total_seconds": dur_int}
+                changed = True
+            elif not cur.get("total_seconds"):
+                cur["total_seconds"] = dur_int
+                item["progress"] = cur
+                changed = True
+
+    elif kind == "episodes":
+        fetched_seasons = enriched.get("seasons") or []
+        norm_fetched = [
+            n for idx, s in enumerate(fetched_seasons, start=1)
+            if (n := _normalize_season_entry(s, idx)) is not None
+        ]
+        if norm_fetched:
+            if not cur:
+                item["progress"] = {
+                    "kind": "episodes",
+                    "current_season": None,
+                    "current_episode": None,
+                    "seasons": norm_fetched,
+                }
+                changed = True
+            else:
+                existing_map = {s["season"]: dict(s) for s in cur.get("seasons") or []}
+                seasons_changed = False
+                for fs in norm_fetched:
+                    sn = fs["season"]
+                    if sn not in existing_map:
+                        existing_map[sn] = fs
+                        seasons_changed = True
+                    else:
+                        ex = existing_map[sn]
+                        if ex.get("manual"):
+                            continue
+                        # Update episode count if missing or API reports a newer count
+                        if fs.get("episodes") and not ex.get("episodes"):
+                            ex["episodes"] = fs["episodes"]
+                            seasons_changed = True
+                        elif fs.get("episodes") and ex.get("episodes") and fs["episodes"] > ex["episodes"]:
+                            ex["episodes"] = fs["episodes"]
+                            seasons_changed = True
+                        if fs.get("title") and not ex.get("title"):
+                            ex["title"] = fs["title"]
+                            seasons_changed = True
+                if seasons_changed:
+                    cur["seasons"] = [existing_map[k] for k in sorted(existing_map)]
+                    item["progress"] = cur
+                    changed = True
+
+    elif kind == "pages":
+        tp = enriched.get("total_pages")
+        if tp and int(tp) > 0:
+            tp_int = int(tp)
+            if not cur:
+                item["progress"] = {
+                    "kind": "pages",
+                    "current_preface": None,
+                    "total_preface": None,
+                    "current_page": None,
+                    "total_pages": tp_int,
+                }
+                changed = True
+            elif not cur.get("total_pages"):
+                cur["total_pages"] = tp_int
+                item["progress"] = cur
+                changed = True
+
+    return changed
 
 
 def status_label_for_type(status: str, item_type: str = "link", folder: str = "") -> str:
@@ -1299,12 +1610,59 @@ def render_catalog_js(catalog: Dict[str, Any]) -> str:
     return f"// Auto-generated by manage.py from data/entries.json. Do not edit manually.\nwindow.__WISHLIST_CATALOG__ = {payload};\n"
 
 
-def save_catalog(items: List[Dict[str, Any]], version: int = CATALOG_VERSION) -> None:
+def save_catalog(
+    items: List[Dict[str, Any]],
+    version: int = CATALOG_VERSION,
+    folder_meta: Optional[Dict[str, Dict[str, str]]] = None,
+) -> None:
     with catalog_file_lock():
-        catalog = {"version": version, "items": sort_items(items)}
+        resolved_folder_meta: Dict[str, Dict[str, str]] = {}
+        if folder_meta is not None:
+            resolved_folder_meta = folder_meta
+        elif ENTRIES_PATH.exists():
+            try:
+                existing = json.loads(ENTRIES_PATH.read_text(encoding="utf-8"))
+                if isinstance(existing, dict) and isinstance(existing.get("folder_meta"), dict):
+                    resolved_folder_meta = existing["folder_meta"]
+            except Exception:
+                resolved_folder_meta = {}
+        catalog: Dict[str, Any] = {"version": version, "items": sort_items(items)}
+        clean_fm = {
+            str(k).strip("/"): {str(fk): str(fv) for fk, fv in v.items() if str(fv).strip()}
+            for k, v in (resolved_folder_meta or {}).items()
+            if str(k).strip("/") and isinstance(v, dict)
+        }
+        clean_fm = {k: v for k, v in clean_fm.items() if v}
+        if clean_fm:
+            catalog["folder_meta"] = dict(sorted(clean_fm.items()))
         json_text = json.dumps(catalog, ensure_ascii=False, indent=2) + "\n"
         atomic_write_text(ENTRIES_PATH, json_text)
         atomic_write_text(CATALOG_JS_PATH, render_catalog_js(catalog))
+
+
+def set_folder_description(folder: str, description: str) -> Dict[str, Any]:
+    clean_folder = re.sub(r"/+", "/", str(folder or "").strip()).strip("/")
+    if not clean_folder or ".." in Path(clean_folder).parts:
+        raise CatalogError("Provide a valid folder path.")
+    ensure_catalog_files()
+    with catalog_file_lock():
+        catalog = load_catalog()
+        fm = dict(catalog.get("folder_meta") or {})
+        clean_desc = str(description or "").strip()
+        if clean_desc:
+            entry = dict(fm.get(clean_folder) or {})
+            entry["description"] = clean_desc[:240]
+            fm[clean_folder] = entry
+        else:
+            if clean_folder in fm:
+                entry = dict(fm[clean_folder])
+                entry.pop("description", None)
+                if entry:
+                    fm[clean_folder] = entry
+                else:
+                    fm.pop(clean_folder, None)
+        save_catalog(catalog["items"], version=int(catalog.get("version") or CATALOG_VERSION), folder_meta=fm)
+        return {"ok": True, "folder": clean_folder, "description": clean_desc[:240], "folder_meta": fm}
 
 
 def ensure_catalog_files() -> None:
@@ -2170,8 +2528,49 @@ def is_youtube_shorts_url(url: str) -> bool:
     )
 
 
-def fetch_page_preview(url: str) -> Dict[str, str]:
-    result: Dict[str, str] = {}
+def fetch_youtube_duration_seconds(url: str) -> Optional[int]:
+    """Fetch public YouTube watch/shorts HTML metadata to extract duration in seconds (graceful no-op if unavailable)."""
+    yt_id = extract_youtube_id(url)
+    if not yt_id:
+        return None
+    target = f"https://www.youtube.com/watch?v={yt_id}"
+    try:
+        raw, content_type, _ = _http_fetch(
+            target,
+            headers={"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", "Accept-Language": "en-US,en;q=0.9"},
+            max_bytes=2 * 1024 * 1024,
+            allow_truncate=True,
+        )
+        if content_type and "html" not in content_type:
+            return None
+        text = raw.decode("utf-8", errors="ignore")
+        # 1. microdata <meta itemprop="duration" content="PT12M45S">
+        m_meta = re.search(r'itemprop=["\']duration["\'][^>]*content=["\'](PT[0-9HMS]+)["\']', text, re.I)
+        if not m_meta:
+            m_meta = re.search(r'content=["\'](PT[0-9HMS]+)["\'][^>]*itemprop=["\']duration["\']', text, re.I)
+        if m_meta:
+            secs = parse_duration_to_seconds(m_meta.group(1))
+            if secs and secs > 0:
+                return secs
+        # 2. player response lengthSeconds
+        m_len = re.search(r'"lengthSeconds"\s*:\s*"(\d+)"', text)
+        if m_len:
+            secs = int(m_len.group(1))
+            if secs > 0:
+                return secs
+        # 3. approxDurationMs
+        m_ms = re.search(r'"approxDurationMs"\s*:\s*"(\d+)"', text)
+        if m_ms:
+            secs = round(int(m_ms.group(1)) / 1000)
+            if secs > 0:
+                return secs
+    except Exception:
+        return None
+    return None
+
+
+def fetch_page_preview(url: str) -> Dict[str, Any]:
+    result: Dict[str, Any] = {}
     yt_id = extract_youtube_id(url)
     if yt_id:
         if is_youtube_shorts_url(url):
@@ -2190,6 +2589,9 @@ def fetch_page_preview(url: str) -> Dict[str, str]:
                 result["meta"] = f"YouTube · {data['author_name']}"
         except Exception:
             pass
+        dur = fetch_youtube_duration_seconds(url)
+        if dur and dur > 0:
+            result["duration_seconds"] = dur
         return result
 
     host = extract_domain(url)
@@ -2224,6 +2626,13 @@ def fetch_page_preview(url: str) -> Dict[str, str]:
                 result["title"] = str(data["title"]).strip()
             if data.get("description"):
                 result["summary"] = strip_html(str(data["description"]))
+            if data.get("duration"):
+                try:
+                    d_sec = int(data["duration"])
+                    if d_sec > 0:
+                        result["duration_seconds"] = d_sec
+                except (TypeError, ValueError):
+                    pass
             result["source"] = "vimeo"
             return result
         except Exception:
@@ -2488,6 +2897,144 @@ def _extract_year(raw: Any) -> Optional[int]:
     return int(m.group(0)) if m else None
 
 
+def _anilist_fetch_seasons(start_id: int, base_node: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Follow AniList PREQUEL/SEQUEL TV edges to build an ordered multi-season list."""
+    query = """
+    query ($id: Int) {
+      Media(id: $id, type: ANIME) {
+        id
+        format
+        episodes
+        title { romaji english }
+        relations {
+          edges {
+            relationType
+            node {
+              id
+              type
+              format
+              episodes
+              title { romaji english }
+            }
+          }
+        }
+      }
+    }
+    """
+    valid_formats = {"TV", "TV_SHORT", "ONA"}
+
+    def _fetch(mid: int) -> Optional[Dict[str, Any]]:
+        try:
+            payload = _http_json(
+                "https://graphql.anilist.co",
+                method="POST",
+                body_obj={"query": query, "variables": {"id": int(mid)}},
+            )
+            return ((payload.get("data") or {}).get("Media")) or None
+        except Exception:
+            return None
+
+    node = base_node if (base_node and base_node.get("relations")) else _fetch(start_id)
+    if not node:
+        return []
+
+    # Walk backward to first season (max 5 hops)
+    visited = {int(node["id"])}
+    for _ in range(5):
+        edges = ((node.get("relations") or {}).get("edges")) or []
+        preq = next(
+            (
+                e.get("node")
+                for e in edges
+                if e.get("relationType") == "PREQUEL"
+                and (e.get("node") or {}).get("type") == "ANIME"
+                and (e.get("node") or {}).get("format") in valid_formats
+                and int((e.get("node") or {}).get("id") or 0) not in visited
+            ),
+            None,
+        )
+        if not preq:
+            break
+        nxt_node = _fetch(int(preq["id"]))
+        if not nxt_node:
+            break
+        visited.add(int(nxt_node["id"]))
+        node = nxt_node
+
+    # Walk forward collecting seasons (max 10 hops)
+    seasons: List[Dict[str, Any]] = []
+    seen_fwd = set()
+    cur = node
+    idx = 1
+    while cur and idx <= 10:
+        cid = int(cur.get("id") or 0)
+        if cid in seen_fwd:
+            break
+        seen_fwd.add(cid)
+        titles = cur.get("title") or {}
+        s_title = str(titles.get("english") or titles.get("romaji") or f"Season {idx}").strip()
+        eps = int(cur["episodes"]) if cur.get("episodes") else None
+        seasons.append({"season": idx, "episodes": eps, "title": s_title[:120]})
+        edges = ((cur.get("relations") or {}).get("edges")) or []
+        seq = next(
+            (
+                e.get("node")
+                for e in edges
+                if e.get("relationType") == "SEQUEL"
+                and (e.get("node") or {}).get("type") == "ANIME"
+                and (e.get("node") or {}).get("format") in valid_formats
+                and int((e.get("node") or {}).get("id") or 0) not in seen_fwd
+            ),
+            None,
+        )
+        if not seq:
+            break
+        cur = _fetch(int(seq["id"]))
+        idx += 1
+    return seasons
+
+
+def lookup_tvmaze_seasons(show_id: int) -> List[Dict[str, Any]]:
+    """Fetch multi-season episode counts from TVMaze."""
+    seasons_out: List[Dict[str, Any]] = []
+    try:
+        raw_seasons = _http_json(f"https://api.tvmaze.com/shows/{int(show_id)}/seasons")
+        if not isinstance(raw_seasons, list):
+            return []
+        ep_counts_by_season: Optional[Dict[int, int]] = None
+        for s in raw_seasons:
+            if not isinstance(s, dict):
+                continue
+            num = s.get("number")
+            if not num or int(num) <= 0:
+                continue
+            s_num = int(num)
+            ep_order = s.get("episodeOrder")
+            eps = int(ep_order) if ep_order and int(ep_order) > 0 else None
+            if eps is None:
+                if ep_counts_by_season is None:
+                    ep_counts_by_season = {}
+                    try:
+                        raw_eps = _http_json(f"https://api.tvmaze.com/shows/{int(show_id)}/episodes")
+                        for ep in raw_eps or []:
+                            if not isinstance(ep, dict):
+                                continue
+                            sn = ep.get("season")
+                            if sn and int(sn) > 0 and ep.get("type", "regular") != "insignificant_special":
+                                ep_counts_by_season[int(sn)] = ep_counts_by_season.get(int(sn), 0) + 1
+                    except Exception:
+                        ep_counts_by_season = {}
+                eps = ep_counts_by_season.get(s_num)
+            name = str(s.get("name") or "").strip()
+            entry: Dict[str, Any] = {"season": s_num, "episodes": eps}
+            if name:
+                entry["title"] = name[:120]
+            seasons_out.append(entry)
+    except Exception:
+        return []
+    return sorted(seasons_out, key=lambda x: x["season"])
+
+
 def lookup_anime(title: str, year: Optional[int], anime_movie: bool, mal_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     # 1. Jikan (MyAnimeList)
     try:
@@ -2547,7 +3094,16 @@ def lookup_anime(title: str, year: Optional[int], anime_movie: bool, mal_id: Opt
             if studios and len(meta_parts) < 3:
                 meta_parts.append(studios[0])
             cand_year = best.get("year") or _extract_year((best.get("aired") or {}).get("from"))
-            return {
+            dur_secs = None
+            if anime_movie and duration:
+                try:
+                    dur_secs = parse_duration_to_seconds(duration)
+                except CatalogError:
+                    dur_secs = None
+            seasons_list: List[Dict[str, Any]] = []
+            if not anime_movie and episodes:
+                seasons_list = [{"season": 1, "episodes": int(episodes), "title": best.get("title_english") or best.get("title") or "Season 1"}]
+            res_dict: Dict[str, Any] = {
                 "external_id": f"mal:{best['mal_id']}" if best.get("mal_id") else "",
                 "image_url": image_url or "",
                 "source": "jikan",
@@ -2558,6 +3114,11 @@ def lookup_anime(title: str, year: Optional[int], anime_movie: bool, mal_id: Opt
                 "meta": " · ".join(meta_parts[:3]),
                 "url": best.get("url") or "",
             }
+            if dur_secs:
+                res_dict["duration_seconds"] = dur_secs
+            if seasons_list:
+                res_dict["seasons"] = seasons_list
+            return res_dict
     except Exception:
         pass
 
@@ -2572,6 +3133,7 @@ def lookup_anime(title: str, year: Optional[int], anime_movie: bool, mal_id: Opt
               seasonYear
               format
               episodes
+              duration
               status
               nextAiringEpisode { episode }
               averageScore
@@ -2579,6 +3141,18 @@ def lookup_anime(title: str, year: Optional[int], anime_movie: bool, mal_id: Opt
               description(asHtml: false)
               siteUrl
               coverImage { extraLarge large }
+              relations {
+                edges {
+                  relationType
+                  node {
+                    id
+                    type
+                    format
+                    episodes
+                    title { romaji english }
+                  }
+                }
+              }
             }
           }
         }
@@ -2624,7 +3198,7 @@ def lookup_anime(title: str, year: Optional[int], anime_movie: bool, mal_id: Opt
             nxt = (best.get("nextAiringEpisode") or {}).get("episode")
             if nxt:
                 meta_parts.append(f"Next ep {nxt}")
-            return {
+            res_al: Dict[str, Any] = {
                 "external_id": f"anilist:{best['id']}" if best.get("id") else "",
                 "image_url": cover.get("extraLarge") or cover.get("large") or "",
                 "source": "anilist",
@@ -2635,6 +3209,15 @@ def lookup_anime(title: str, year: Optional[int], anime_movie: bool, mal_id: Opt
                 "meta": " · ".join(meta_parts),
                 "url": best.get("siteUrl") or "",
             }
+            if anime_movie and best.get("duration"):
+                res_al["duration_seconds"] = int(best["duration"]) * 60
+            elif not anime_movie and best.get("id"):
+                al_seasons = _anilist_fetch_seasons(int(best["id"]), base_node=best)
+                if al_seasons:
+                    res_al["seasons"] = al_seasons
+                elif best.get("episodes"):
+                    res_al["seasons"] = [{"season": 1, "episodes": int(best["episodes"])}]
+            return res_al
     except Exception:
         pass
     return None
@@ -2667,7 +3250,7 @@ def lookup_series(title: str, year: Optional[int]) -> Optional[Dict[str, Any]]:
                 meta_parts.append(f"{runtime}m/ep")
             if best.get("status"):
                 meta_parts.append(best["status"])
-            return {
+            res_tv: Dict[str, Any] = {
                 "external_id": f"tvmaze:{best['id']}" if best.get("id") else "",
                 "image_url": img.get("original") or img.get("medium") or "",
                 "source": "tvmaze",
@@ -2678,6 +3261,11 @@ def lookup_series(title: str, year: Optional[int]) -> Optional[Dict[str, Any]]:
                 "meta": " · ".join(meta_parts[:3]),
                 "url": best.get("officialSite") or best.get("url") or "",
             }
+            if best.get("id"):
+                tv_seasons = lookup_tvmaze_seasons(int(best["id"]))
+                if tv_seasons:
+                    res_tv["seasons"] = tv_seasons
+            return res_tv
     except Exception:
         pass
     return lookup_wikipedia_fallback(title, year, "TV series")
@@ -2794,7 +3382,8 @@ def lookup_itunes_movie(title: str, year: Optional[int] = None) -> Optional[Dict
             genre = best.get("primaryGenreName") or ""
             if genre:
                 meta_parts.append(genre)
-            return {
+            dur_secs = round(int(millis) / 1000) if millis and int(millis) > 0 else None
+            res_it: Dict[str, Any] = {
                 "external_id": f"itunes:{best['trackId']}" if best.get("trackId") else "",
                 "image_url": art,
                 "source": "itunes",
@@ -2805,6 +3394,9 @@ def lookup_itunes_movie(title: str, year: Optional[int] = None) -> Optional[Dict
                 "meta": " · ".join(meta_parts),
                 "url": best.get("trackViewUrl") or "",
             }
+            if dur_secs:
+                res_it["duration_seconds"] = dur_secs
+            return res_it
     except Exception:
         pass
     return None
@@ -2862,8 +3454,48 @@ def enrich_tags_for_item(
     return merged[:limit]
 
 
+def lookup_wikipedia_movie_runtime_seconds(title: str, year: Optional[int] = None) -> Optional[int]:
+    """Best-effort runtime lookup from Wikipedia film infobox wikitext."""
+    try:
+        query = f"{title} {year or ''} film".strip()
+        search_url = (
+            "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=2&srsearch="
+            + urllib.parse.quote(query)
+        )
+        data = _http_json(search_url)
+        hits = ((data.get("query") or {}).get("search")) or []
+        if not hits:
+            return None
+        page_title = hits[0].get("title") or ""
+        if not page_title:
+            return None
+        rev_url = (
+            "https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&rvsection=0&format=json&titles="
+            + urllib.parse.quote(page_title)
+        )
+        rev = _http_json(rev_url)
+        pages = ((rev.get("query") or {}).get("pages")) or {}
+        for p in pages.values():
+            revs = p.get("revisions") or []
+            if not revs:
+                continue
+            wikitext = ((revs[0].get("slots") or {}).get("main") or {}).get("*") or ""
+            m = re.search(r"\|\s*runtime\s*=\s*([^\n|]+)", wikitext, re.I)
+            if m:
+                raw_rt = m.group(1)
+                m_min = re.search(r"(\d{2,3})\s*(?:min|minutes?)", raw_rt, re.I)
+                if m_min:
+                    return int(m_min.group(1)) * 60
+                m_num = re.search(r"(\d{2,3})", raw_rt)
+                if m_num and 30 <= int(m_num.group(1)) <= 480:
+                    return int(m_num.group(1)) * 60
+    except Exception:
+        return None
+    return None
+
+
 def lookup_movie(title: str, year: Optional[int] = None) -> Optional[Dict[str, Any]]:
-    """Lookup movie poster, tags, and synopsis via Wikipedia REST summary, enriched with iTunes genres."""
+    """Lookup movie poster, tags, runtime, and synopsis via Wikipedia REST summary, enriched with iTunes genres & duration."""
     # 1. Wikipedia REST summary (respects Wikimedia User-Agent policy; returns official posters & synopsis)
     wiki = lookup_wikipedia_fallback(title, year, "film")
     itunes = lookup_itunes_movie(title, year)
@@ -2877,6 +3509,12 @@ def lookup_movie(title: str, year: Optional[int] = None) -> Optional[Dict[str, A
                 title=title,
                 item_type="movie",
             )
+        if itunes and itunes.get("duration_seconds"):
+            wiki["duration_seconds"] = itunes["duration_seconds"]
+        else:
+            rt = lookup_wikipedia_movie_runtime_seconds(title, year)
+            if rt:
+                wiki["duration_seconds"] = rt
         return wiki
 
     # 2. Fallback: iTunes Search API (US storefront)
@@ -2889,6 +3527,10 @@ def lookup_movie(title: str, year: Optional[int] = None) -> Optional[Dict[str, A
                 item_type="movie",
             )
         return itunes
+    if wiki and not wiki.get("duration_seconds"):
+        rt = lookup_wikipedia_movie_runtime_seconds(title, year)
+        if rt:
+            wiki["duration_seconds"] = rt
     return wiki
 
 
@@ -2947,7 +3589,7 @@ def lookup_book(title: str, year: Optional[int] = None, author: str = "") -> Opt
                 for s in (best.get("subject") or [])[:5]
                 if len(str(s)) <= 24
             ]
-            return {
+            res_bk: Dict[str, Any] = {
                 "external_id": f"ol:{work_key.rsplit('/', 1)[-1]}" if work_key else "",
                 "image_url": f"https://covers.openlibrary.org/b/id/{cover_id}-L.jpg" if cover_id else "",
                 "source": "openlibrary",
@@ -2958,6 +3600,14 @@ def lookup_book(title: str, year: Optional[int] = None, author: str = "") -> Opt
                 "meta": " · ".join(meta_parts),
                 "url": f"https://openlibrary.org{work_key}" if work_key else "",
             }
+            if best.get("number_of_pages_median"):
+                try:
+                    tp = int(best["number_of_pages_median"])
+                    if tp > 0:
+                        res_bk["total_pages"] = tp
+                except (TypeError, ValueError):
+                    pass
+            return res_bk
     except Exception:
         pass
     return lookup_wikipedia_fallback(title, year, "book")
@@ -3509,6 +4159,208 @@ def render_diagram_svg(title: str, spec: Dict[str, Any]) -> bytes:
 # Thumbnail resolution pipeline
 # ---------------------------------------------------------------------------
 
+APP_SPLASH_STYLES: List[Dict[str, str]] = [
+    {"id": "obsidian-amber", "bg1": "#111318", "bg2": "#1f1812", "accent": "#f59e0b", "accent2": "#ea580c", "ink": "#fff7ed", "sub": "#fdba74", "font": "sans", "pattern": "halo"},
+    {"id": "indigo-aurora", "bg1": "#0b1021", "bg2": "#1b1d45", "accent": "#818cf8", "accent2": "#38bdf8", "ink": "#f8fafc", "sub": "#c7d2fe", "font": "sans", "pattern": "aurora"},
+    {"id": "paper-editorial", "bg1": "#fbf7f0", "bg2": "#f0e6d6", "accent": "#b45309", "accent2": "#1c1917", "ink": "#1c1917", "sub": "#78716c", "font": "serif", "pattern": "editorial"},
+    {"id": "sunset-mesh", "bg1": "#ff6b6b", "bg2": "#f59e0b", "accent": "#fde68a", "accent2": "#c026d3", "ink": "#ffffff", "sub": "#fff7ed", "font": "sans", "pattern": "orbs"},
+    {"id": "emerald-studio", "bg1": "#071c19", "bg2": "#0f312b", "accent": "#34d399", "accent2": "#06b6d4", "ink": "#ecfdf5", "sub": "#6ee7b7", "font": "sans", "pattern": "dots"},
+    {"id": "cobalt-swiss", "bg1": "#1d4ed8", "bg2": "#0f2e8a", "accent": "#ffffff", "accent2": "#93c5fd", "ink": "#ffffff", "sub": "#dbeafe", "font": "sans", "pattern": "stripe"},
+    {"id": "sakura-pastel", "bg1": "#fff1f5", "bg2": "#e8defa", "accent": "#e11d48", "accent2": "#8b5cf6", "ink": "#3b0a2a", "sub": "#9f1239", "font": "serif", "pattern": "waves"},
+    {"id": "ocean-glass", "bg1": "#0e7490", "bg2": "#0f172a", "accent": "#22d3ee", "accent2": "#67e8f9", "ink": "#f0f9ff", "sub": "#bae6fd", "font": "sans", "pattern": "glass"},
+    {"id": "sandstone-mono", "bg1": "#f5ede4", "bg2": "#e4d2be", "accent": "#9a3412", "accent2": "#431407", "ink": "#291810", "sub": "#7c4a32", "font": "serif", "pattern": "brackets"},
+    {"id": "cyber-slate", "bg1": "#0e1117", "bg2": "#161b26", "accent": "#38bdf8", "accent2": "#a78bfa", "ink": "#f1f5f9", "sub": "#7dd3fc", "font": "mono", "pattern": "grid"},
+    {"id": "matcha-calm", "bg1": "#edf4eb", "bg2": "#cfe0cb", "accent": "#2f6b48", "accent2": "#14532d", "ink": "#163022", "sub": "#3f6a52", "font": "serif", "pattern": "arch"},
+    {"id": "plum-velvet", "bg1": "#230f2b", "bg2": "#42123c", "accent": "#f472b6", "accent2": "#fbbf24", "ink": "#fdf2f8", "sub": "#f9a8d4", "font": "sans", "pattern": "rings"},
+    {"id": "solar-minimal", "bg1": "#fef9ec", "bg2": "#fdecc8", "accent": "#d97706", "accent2": "#1e1b18", "ink": "#1e1b18", "sub": "#92400e", "font": "sans", "pattern": "band"},
+    {"id": "arctic-ink", "bg1": "#eef4fb", "bg2": "#d7e5f7", "accent": "#0284c7", "accent2": "#0f172a", "ink": "#0f172a", "sub": "#334155", "font": "sans", "pattern": "pillar"},
+]
+
+
+def _splash_font_family(kind: str) -> str:
+    if kind == "serif":
+        return "Georgia, 'New York', 'Iowan Old Style', serif"
+    if kind == "mono":
+        return "'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace"
+    return "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Helvetica Neue', sans-serif"
+
+
+def render_app_splash_svg(title: str, style_id: Optional[str] = None) -> Tuple[bytes, str]:
+    """Render a stylized 1280x800 splash-screen SVG for app ideas with a randomly chosen visual style."""
+    clean_title = re.sub(r"\s+", " ", str(title or "Untitled App").strip()) or "Untitled App"
+    if style_id:
+        style = next((s for s in APP_SPLASH_STYLES if s["id"] == style_id), random.choice(APP_SPLASH_STYLES))
+    else:
+        style = random.choice(APP_SPLASH_STYLES)
+
+    sid = style["id"]
+    bg1, bg2 = style["bg1"], style["bg2"]
+    a1, a2 = style["accent"], style["accent2"]
+    ink, sub = style["ink"], style["sub"]
+    font_fam = _splash_font_family(style["font"])
+    pattern = style["pattern"]
+
+    # Choose enlarged font size & wrap cleanly without mid-word breaks
+    tlen = len(clean_title)
+    if tlen <= 10:
+        font_size, max_chars, max_lines = 136, 12, 2
+    elif tlen <= 18:
+        font_size, max_chars, max_lines = 112, 14, 2
+    elif tlen <= 28:
+        font_size, max_chars, max_lines = 92, 17, 2
+    elif tlen <= 42:
+        font_size, max_chars, max_lines = 74, 21, 3
+    else:
+        font_size, max_chars, max_lines = 62, 24, 3
+
+    if style["font"] == "mono":
+        font_size = int(font_size * 0.84)
+        max_chars = max(10, int(max_chars * 0.92))
+
+    lines = _wrap_text(clean_title, max_chars=max_chars, max_lines=max_lines) or [clean_title]
+    line_h = int(font_size * 1.12)
+    block_h = line_h * len(lines)
+    start_y = int((800 - block_h) / 2 + font_size * 0.82)
+
+    decor = ""
+    text_anchor = "middle"
+    text_x = 640
+    eyebrow_x = 640
+    eyebrow_anchor = "middle"
+    eyebrow_y = max(90, start_y - font_size - 28)
+
+    if pattern == "halo":
+        decor = (
+            f'<radialGradient id="halo-{sid}" cx="50%" cy="50%" r="52%">'
+            f'<stop offset="0%" stop-color="{a1}" stop-opacity="0.34"/>'
+            f'<stop offset="55%" stop-color="{a2}" stop-opacity="0.08"/>'
+            f'<stop offset="100%" stop-color="{bg1}" stop-opacity="0"/></radialGradient>'
+            f'<rect width="1280" height="800" fill="url(#halo-{sid})"/>'
+            f'<circle cx="640" cy="400" r="290" fill="none" stroke="{a1}" stroke-opacity="0.16" stroke-width="2"/>'
+        )
+    elif pattern == "aurora":
+        decor = (
+            f'<ellipse cx="280" cy="210" rx="430" ry="260" fill="{a1}" opacity="0.28"/>'
+            f'<ellipse cx="1010" cy="610" rx="460" ry="290" fill="{a2}" opacity="0.24"/>'
+            f'<ellipse cx="660" cy="420" rx="340" ry="210" fill="{a1}" opacity="0.12"/>'
+        )
+    elif pattern == "editorial":
+        text_anchor = "start"
+        text_x = 120
+        eyebrow_x = 120
+        eyebrow_anchor = "start"
+        decor = (
+            f'<line x1="120" y1="118" x2="1160" y2="118" stroke="{ink}" stroke-opacity="0.22" stroke-width="2"/>'
+            f'<line x1="120" y1="682" x2="1160" y2="682" stroke="{ink}" stroke-opacity="0.22" stroke-width="2"/>'
+            f'<rect x="120" y="678" width="160" height="8" rx="4" fill="{a1}"/>'
+        )
+    elif pattern == "orbs":
+        decor = (
+            f'<circle cx="1040" cy="180" r="240" fill="{a1}" opacity="0.28"/>'
+            f'<circle cx="210" cy="660" r="280" fill="{a2}" opacity="0.26"/>'
+            f'<circle cx="640" cy="400" r="320" fill="#ffffff" opacity="0.06"/>'
+        )
+    elif pattern == "dots":
+        dots = []
+        for dx in range(64, 1280, 72):
+            for dy in range(64, 800, 72):
+                dots.append(f'<circle cx="{dx}" cy="{dy}" r="2.6" fill="{a1}" opacity="0.18"/>')
+        decor = "".join(dots) + f'<rect x="560" y="{start_y + block_h - line_h + 44}" width="160" height="8" rx="4" fill="{a1}"/>'
+    elif pattern == "stripe":
+        text_anchor = "start"
+        text_x = 118
+        eyebrow_x = 118
+        eyebrow_anchor = "start"
+        decor = (
+            f'<polygon points="940,0 1280,0 1280,800 720,800" fill="{a2}" opacity="0.18"/>'
+            f'<polygon points="1080,0 1280,0 1280,800 880,800" fill="{a1}" opacity="0.12"/>'
+            f'<rect x="118" y="670" width="96" height="10" rx="5" fill="{a1}"/>'
+        )
+    elif pattern == "waves":
+        decor = (
+            f'<path d="M0 570 Q320 470 640 560 T1280 530 L1280 800 L0 800 Z" fill="{a2}" opacity="0.16"/>'
+            f'<path d="M0 645 Q340 565 680 650 T1280 620 L1280 800 L0 800 Z" fill="{a1}" opacity="0.15"/>'
+            f'<circle cx="1010" cy="190" r="110" fill="{a1}" opacity="0.14"/>'
+        )
+    elif pattern == "glass":
+        decor = (
+            f'<circle cx="240" cy="180" r="220" fill="{a1}" opacity="0.28"/>'
+            f'<circle cx="1050" cy="640" r="240" fill="{a2}" opacity="0.22"/>'
+            f'<rect x="96" y="108" width="1088" height="584" rx="42" fill="#ffffff" fill-opacity="0.09" stroke="#ffffff" stroke-opacity="0.24" stroke-width="2"/>'
+        )
+    elif pattern == "brackets":
+        decor = (
+            f'<path d="M92 180 L92 92 L180 92" fill="none" stroke="{a1}" stroke-width="6" stroke-linecap="round"/>'
+            f'<path d="M1188 180 L1188 92 L1100 92" fill="none" stroke="{a1}" stroke-width="6" stroke-linecap="round"/>'
+            f'<path d="M92 620 L92 708 L180 708" fill="none" stroke="{a1}" stroke-width="6" stroke-linecap="round"/>'
+            f'<path d="M1188 620 L1188 708 L1100 708" fill="none" stroke="{a1}" stroke-width="6" stroke-linecap="round"/>'
+        )
+    elif pattern == "grid":
+        gl = []
+        for gx in range(0, 1281, 80):
+            gl.append(f'<line x1="{gx}" y1="0" x2="{gx}" y2="800" stroke="{a1}" stroke-opacity="0.08" stroke-width="1"/>')
+        for gy in range(0, 801, 80):
+            gl.append(f'<line x1="0" y1="{gy}" x2="1280" y2="{gy}" stroke="{a1}" stroke-opacity="0.08" stroke-width="1"/>')
+        decor = "".join(gl) + f'<rect x="490" y="{start_y + block_h - line_h + 44}" width="300" height="5" rx="2.5" fill="{a1}" opacity="0.85"/>'
+    elif pattern == "arch":
+        decor = (
+            f'<path d="M290 800 L290 420 A350 350 0 0 1 990 420 L990 800 Z" fill="#ffffff" opacity="0.34"/>'
+            f'<circle cx="980" cy="180" r="68" fill="{a1}" opacity="0.18"/>'
+        )
+    elif pattern == "rings":
+        decor = (
+            f'<circle cx="640" cy="400" r="190" fill="none" stroke="{a1}" stroke-opacity="0.22" stroke-width="2"/>'
+            f'<circle cx="640" cy="400" r="290" fill="none" stroke="{a1}" stroke-opacity="0.15" stroke-width="2"/>'
+            f'<circle cx="640" cy="400" r="395" fill="none" stroke="{a2}" stroke-opacity="0.14" stroke-width="2"/>'
+            f'<circle cx="640" cy="400" r="495" fill="none" stroke="{a1}" stroke-opacity="0.08" stroke-width="2"/>'
+        )
+    elif pattern == "band":
+        text_anchor = "start"
+        text_x = 120
+        eyebrow_x = 120
+        eyebrow_anchor = "start"
+        decor = (
+            f'<rect x="0" y="656" width="1280" height="144" fill="{a2}" opacity="0.92"/>'
+            f'<rect x="120" y="656" width="220" height="10" fill="{a1}"/>'
+            f'<circle cx="1110" cy="170" r="120" fill="{a1}" opacity="0.22"/>'
+        )
+    elif pattern == "pillar":
+        text_anchor = "start"
+        text_x = 160
+        eyebrow_x = 160
+        eyebrow_anchor = "start"
+        decor = (
+            f'<rect x="0" y="0" width="38" height="800" fill="{a1}"/>'
+            f'<rect x="38" y="0" width="10" height="800" fill="{a2}" opacity="0.15"/>'
+            f'<circle cx="1130" cy="640" r="230" fill="{a1}" opacity="0.12"/>'
+        )
+
+    title_els = []
+    for i, ln in enumerate(lines):
+        ly = start_y + i * line_h
+        title_els.append(
+            f'<text x="{text_x}" y="{ly}" text-anchor="{text_anchor}" font-family="{font_fam}" '
+            f'font-size="{font_size}" font-weight="800" letter-spacing="-0.03em" fill="{ink}">{_xml(ln)}</text>'
+        )
+
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">'
+        f'<defs>'
+        f'<linearGradient id="bg-{sid}" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0%" stop-color="{bg1}"/>'
+        f'<stop offset="100%" stop-color="{bg2}"/>'
+        f'</linearGradient>'
+        f'</defs>'
+        f'<rect width="1280" height="800" fill="url(#bg-{sid})"/>'
+        f'{decor}'
+        f'<text x="{eyebrow_x}" y="{eyebrow_y}" text-anchor="{eyebrow_anchor}" font-family="{font_fam}" '
+        f'font-size="22" font-weight="700" letter-spacing="0.22em" fill="{sub}" opacity="0.88">APP IDEA</text>'
+        f'{"".join(title_els)}'
+        f'</svg>'
+    )
+    return svg.encode("utf-8"), sid
+
+
 def resolve_thumbnail(
     *,
     item_id: str,
@@ -3537,22 +4389,22 @@ def resolve_thumbnail(
         if re.match(r"^https?://", thumbnail_arg, re.I):
             try:
                 rel, aspect = download_and_save_thumbnail(item_id, thumbnail_arg, referer=url)
-                kind = "diagram" if item_type == "app" else ("poster" if item_type in MEDIA_TYPES else "preview")
+                kind = "splash" if item_type == "app" else ("poster" if item_type in MEDIA_TYPES else "preview")
                 return rel, kind, "explicit-url", aspect, enriched
             except Exception as exc:
                 warnings.append(f"Failed to download explicit --thumbnail URL ({exc}); falling back.")
         else:
             rel, aspect = copy_local_thumbnail(item_id, thumbnail_arg)
-            kind = "diagram" if item_type == "app" else ("poster" if item_type in MEDIA_TYPES else "preview")
+            kind = "splash" if item_type == "app" else ("poster" if item_type in MEDIA_TYPES else "preview")
             return rel, kind, "local-file", aspect, enriched
 
-    # 2. App wishlist -> generated architecture diagram SVG
+    # 2. App idea -> stylized random splash-screen SVG with enlarged title (no diagram)
     if item_type == "app":
-        spec = diagram_spec or build_default_diagram_spec(title, summary, flow, tags, stack=stack)
-        svg_bytes = render_diagram_svg(title, spec)
+        svg_bytes, style_id = render_app_splash_svg(title)
         rel, aspect = save_thumbnail_bytes(item_id, svg_bytes, "image/svg+xml")
-        enriched["diagram_spec"] = spec
-        return rel, "diagram", "generated-diagram", aspect, enriched
+        enriched["diagram_spec"] = None
+        enriched["splash_style"] = style_id
+        return rel, "splash", "splash-screen", aspect, enriched
 
     # 3. Movie / Series / Anime -> fetch official poster from keyless public API
     if item_type in MEDIA_TYPES and not no_fetch:
@@ -3567,7 +4419,7 @@ def resolve_thumbnail(
             info = lookup_book(title, year, author=meta)
 
         if info:
-            for field in ("external_id", "year", "rating", "summary", "tags", "meta", "url"):
+            for field in ("external_id", "year", "rating", "summary", "tags", "meta", "url", "duration_seconds", "seasons", "total_pages"):
                 if info.get(field) not in (None, "", []):
                     enriched[field] = info[field]
             image_url = info.get("image_url") or ""
@@ -3584,7 +4436,7 @@ def resolve_thumbnail(
         try:
             preview = fetch_page_preview(url)
             page_reachable = True
-            for field in ("summary", "meta"):
+            for field in ("summary", "meta", "duration_seconds"):
                 if preview.get(field):
                     enriched[field] = preview[field]
             if preview.get("title"):
@@ -3878,7 +4730,9 @@ def cmd_add(args: argparse.Namespace) -> int:
             existing["thumbnail_source"] = source
             existing["aspect"] = aspect
             changed_fields.append("thumbnail")
-            if enriched.get("diagram_spec"):
+            if kind == "splash":
+                existing["diagram_spec"] = None
+            elif enriched.get("diagram_spec"):
                 existing["diagram_spec"] = enriched["diagram_spec"]
             for field in ("external_id", "year", "rating", "summary", "meta", "url"):
                 if enriched.get(field) not in (None, "") and existing.get(field) in (None, ""):
@@ -3887,6 +4741,8 @@ def cmd_add(args: argparse.Namespace) -> int:
                         _, nurl = normalize_url(enriched["url"])
                         existing["normalized_url"] = nurl
                         existing["domain"] = extract_domain(enriched["url"])
+            if merge_fetched_progress(existing, enriched):
+                changed_fields.append("progress")
 
         after = json.dumps(existing, sort_keys=True, ensure_ascii=False)
         if before == after and not need_thumb:
@@ -4083,9 +4939,11 @@ def cmd_add(args: argparse.Namespace) -> int:
         "aspect": aspect,
         "domain": extract_domain(final_url),
         "diagram_spec": enriched.get("diagram_spec"),
+        "progress": None,
         "added_at": added_ts,
         "updated_at": ts,
     }
+    merge_fetched_progress(record, enriched)
     items.append(record)
     if not args.dry_run:
         sync_item_thumbnail_location(record)
@@ -4360,7 +5218,9 @@ def cmd_edit(args: argparse.Namespace) -> int:
         match["thumbnail_source"] = source
         match["aspect"] = aspect
         changed.append("thumbnail")
-        if enriched.get("diagram_spec"):
+        if kind == "splash":
+            match["diagram_spec"] = None
+        elif enriched.get("diagram_spec"):
             match["diagram_spec"] = enriched["diagram_spec"]
 
     if not args.dry_run and sync_item_thumbnail_location(match):
@@ -4624,7 +5484,18 @@ def cmd_refresh(args: argparse.Namespace) -> int:
         want_thumb = bool(args.thumbnails or it.get("thumbnail_source") == "fallback-svg" or thumb_missing)
         mal_id = it["external_id"].split(":", 1)[1] if it.get("external_id", "").startswith("mal:") else None
 
-        if item_type in MEDIA_TYPES:
+        if item_type == "app":
+            if want_thumb and not args.dry_run:
+                old_thumb = it.get("thumbnail")
+                svg_bytes, _ = render_app_splash_svg(it["title"])
+                rel, aspect = save_thumbnail_bytes(it["id"], svg_bytes, "image/svg+xml")
+                it["thumbnail"] = rel
+                it["thumbnail_kind"] = "splash"
+                it["thumbnail_source"] = "splash-screen"
+                it["diagram_spec"] = None
+                it["aspect"] = aspect
+                changes["thumbnail"] = {"from": old_thumb, "to": rel}
+        elif item_type in MEDIA_TYPES:
             info = None
             if item_type in {"anime", "anime-movie"}:
                 info = lookup_anime(it["title"], it.get("year"), anime_movie=(item_type == "anime-movie"), mal_id=mal_id)
@@ -4735,13 +5606,10 @@ def cmd_refresh(args: argparse.Namespace) -> int:
                             it["aspect"] = aspect
             except Exception as exc:
                 warnings.append(f"Could not reach {extract_domain(it['url'])} ({exc}).")
-        elif item_type == "app" and args.thumbnails and not args.dry_run:
-            spec = it.get("diagram_spec") or build_default_diagram_spec(it["title"], it.get("summary") or "", None, it.get("tags") or [])
-            old_thumb = it.get("thumbnail")
-            rel, aspect = save_thumbnail_bytes(it["id"], render_diagram_svg(it["title"], spec), "image/svg+xml")
-            it["thumbnail"] = rel
-            it["aspect"] = aspect
-            changes["thumbnail"] = {"from": old_thumb, "to": rel}
+
+        if enriched:
+            if merge_fetched_progress(it, enriched):
+                changes["progress"] = {"to": it.get("progress")}
 
         # Enrich tags via secondary sources or description fallback; add any newly found tags
         cur_tags = list(changes["tags"]["to"]) if (args.dry_run and changes.get("tags")) else list(it.get("tags") or [])
@@ -4845,7 +5713,9 @@ def cmd_refresh_thumbnails(args: argparse.Namespace) -> int:
         it["thumbnail_source"] = new_source
         it["aspect"] = aspect
         it["updated_at"] = now_iso()
-        if enriched.get("diagram_spec"):
+        if kind == "splash":
+            it["diagram_spec"] = None
+        elif enriched.get("diagram_spec"):
             it["diagram_spec"] = enriched["diagram_spec"]
         if enriched.get("page_title") and it.get("url"):
             slug_fallback = _title_from_url_fallback(it["url"])
@@ -5323,9 +6193,73 @@ def migrate_v2(dry_run: bool = False) -> Dict[str, Any]:
             changes.append({"id": it["id"], "title": it["title"], "changes": item_changes})
 
     did_write = False
-    if (changes or before_version != CATALOG_VERSION) and not dry_run:
+    if (changes or before_version != 2) and not dry_run:
         push_undo_snapshot("Migrate catalog to v2", load_catalog()["items"])
-        save_catalog(items, version=CATALOG_VERSION)
+        save_catalog(items, version=2)
+        did_write = True
+    return {
+        "ok": True,
+        "status": "migrated" if (changes or before_version != 2) else "unchanged",
+        "from_version": before_version,
+        "to_version": 2,
+        "changed_count": len(changes),
+        "changes": changes,
+        "wrote": did_write,
+        "dry_run": dry_run,
+    }
+
+
+def migrate_v3(dry_run: bool = False) -> Dict[str, Any]:
+    """Idempotently migrate catalog to v3 (adds progress tracking field & extracts known pages/episodes from meta)."""
+    ensure_catalog_files()
+    catalog = load_catalog()
+    before_version = int(catalog.get("version") or 1)
+    if before_version < 2:
+        migrate_v2(dry_run=dry_run)
+        if not dry_run:
+            catalog = load_catalog()
+
+    items = catalog["items"]
+    changes: List[Dict[str, Any]] = []
+
+    for it in items:
+        item_changes: List[str] = []
+        item_type = str(it.get("type") or "link")
+        if "progress" not in it:
+            it["progress"] = None
+            item_changes.append("progress: init null")
+        norm_p = normalize_progress(it.get("progress"), item_type)
+        if norm_p != it.get("progress"):
+            it["progress"] = norm_p
+            item_changes.append("progress: normalized")
+
+        meta_str = str(it.get("meta") or "")
+        if item_type == "book" and not (it.get("progress") or {}).get("total_pages"):
+            m_pg = re.search(r"\b(\d{2,5})\s*p(?:ages?)?\b", meta_str, re.I)
+            if m_pg:
+                tp = int(m_pg.group(1))
+                if tp > 0:
+                    cur = dict(it.get("progress") or {"kind": "pages", "current_preface": None, "total_preface": None, "current_page": None, "total_pages": None})
+                    cur["total_pages"] = tp
+                    it["progress"] = cur
+                    item_changes.append(f"progress.total_pages: {tp}")
+        elif item_type == "anime" and not (it.get("progress") or {}).get("seasons"):
+            m_ep = re.search(r"\b(\d{1,4})\s*eps?\b", meta_str, re.I)
+            if m_ep:
+                ep = int(m_ep.group(1))
+                if ep > 0:
+                    cur = dict(it.get("progress") or {"kind": "episodes", "current_season": None, "current_episode": None, "seasons": []})
+                    cur["seasons"] = [{"season": 1, "episodes": ep}]
+                    it["progress"] = cur
+                    item_changes.append(f"progress.seasons: [S1:{ep}]")
+
+        if item_changes:
+            changes.append({"id": it["id"], "title": it["title"], "changes": item_changes})
+
+    did_write = False
+    if (changes or before_version != CATALOG_VERSION) and not dry_run:
+        push_undo_snapshot("Migrate catalog to v3", load_catalog()["items"])
+        save_catalog(items, version=CATALOG_VERSION, folder_meta=catalog.get("folder_meta"))
         did_write = True
     return {
         "ok": True,
@@ -5339,8 +6273,98 @@ def migrate_v2(dry_run: bool = False) -> Dict[str, Any]:
     }
 
 
+def update_item_progress(item_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Update an item's progress object (time, episodes/seasons, or dual-set book pages)."""
+    ensure_catalog_files()
+    with catalog_file_lock():
+        catalog = load_catalog()
+        items = catalog["items"]
+        match = next((it for it in items if it.get("id") == item_id), None)
+        if not match:
+            raise CatalogError(f"Entry not found: {item_id}")
+        item_type = str(match.get("type") or "link")
+        if payload.get("clear") is True:
+            new_prog = None
+        else:
+            kind = progress_kind_for_type(item_type) or str(payload.get("kind") or "").lower()
+            if not kind:
+                raise CatalogError(f"Progress tracking is not configured for item type '{item_type}'.")
+            existing = normalize_progress(match.get("progress"), item_type) or {}
+            merged = dict(existing)
+            merged["kind"] = kind
+            if kind == "time":
+                if "current_seconds" in payload:
+                    merged["current_seconds"] = payload["current_seconds"]
+                elif "time" in payload:
+                    merged["current_seconds"] = payload["time"]
+                if "total_seconds" in payload:
+                    merged["total_seconds"] = payload["total_seconds"]
+                elif "duration" in payload:
+                    merged["total_seconds"] = payload["duration"]
+            elif kind == "episodes":
+                if "seasons" in payload and isinstance(payload["seasons"], list):
+                    merged["seasons"] = payload["seasons"]
+                if "current_season" in payload:
+                    merged["current_season"] = payload["current_season"]
+                if "current_episode" in payload:
+                    merged["current_episode"] = payload["current_episode"]
+            elif kind == "pages":
+                for k in ("current_preface", "total_preface", "current_page", "total_pages"):
+                    if k in payload:
+                        merged[k] = payload[k]
+            new_prog = normalize_progress(merged, item_type)
+
+        before = match.get("progress")
+        if before == new_prog:
+            return {"ok": True, "status": "unchanged", "id": item_id, "progress": new_prog, "undo": get_undo_info()}
+
+        push_undo_snapshot(f"Update progress for '{match['title']}'", items)
+        match["progress"] = new_prog
+        match["updated_at"] = now_iso()
+        save_catalog(items, version=int(catalog.get("version") or CATALOG_VERSION), folder_meta=catalog.get("folder_meta"))
+        return {"ok": True, "status": "updated", "id": item_id, "progress": new_prog, "undo": get_undo_info()}
+
+
+def cmd_progress(args: argparse.Namespace) -> int:
+    ensure_catalog_files()
+    items = load_catalog()["items"]
+    match, ambiguous = resolve_target(items, args.target)
+    if ambiguous:
+        return _print_ambiguous(args.target, ambiguous)
+    if not match:
+        raise CatalogError(f"Entry not found: {args.target}")
+    payload: Dict[str, Any] = {}
+    if args.clear:
+        payload["clear"] = True
+    else:
+        if args.time is not None:
+            payload["current_seconds"] = args.time
+        if args.duration is not None:
+            payload["total_seconds"] = args.duration
+        if args.season is not None:
+            payload["current_season"] = args.season
+        if args.episode is not None:
+            payload["current_episode"] = args.episode
+        if args.seasons_json is not None:
+            try:
+                payload["seasons"] = json.loads(args.seasons_json)
+            except Exception as exc:
+                raise CatalogError(f"Invalid --seasons-json: {exc}")
+        if args.preface is not None:
+            payload["current_preface"] = args.preface
+        if args.total_preface is not None:
+            payload["total_preface"] = args.total_preface
+        if args.page is not None:
+            payload["current_page"] = args.page
+        if args.total_pages is not None:
+            payload["total_pages"] = args.total_pages
+    res = update_item_progress(match["id"], payload)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_migrate(args: argparse.Namespace) -> int:
-    print(json.dumps(migrate_v2(dry_run=bool(args.dry_run)), ensure_ascii=False, indent=2))
+    print(json.dumps(migrate_v3(dry_run=bool(args.dry_run)), ensure_ascii=False, indent=2))
     return 0
 
 
@@ -5712,9 +6736,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_lnk.add_argument("--kind", default="link", choices=sorted(VALID_LINK_KINDS))
     p_lnk.set_defaults(func=cmd_link)
 
-    p_mig = sub.add_parser("migrate", help="Idempotently migrate v1 catalog to unified v2 Bookmark schema.")
+    p_mig = sub.add_parser("migrate", help="Idempotently migrate catalog to latest schema (v3 with progress tracking).")
     p_mig.add_argument("--dry-run", action="store_true")
     p_mig.set_defaults(func=cmd_migrate)
+
+    p_prog = sub.add_parser("progress", help="View or update progress (time, multi-season episodes, or preface/main book pages).")
+    p_prog.add_argument("target", help="Entry ID, title, or URL.")
+    p_prog.add_argument("--time", help="Current timestamp (e.g. 3:45, 1:12:00, 45m, seconds).")
+    p_prog.add_argument("--duration", help="Total duration (e.g. 12:45, 2:07:00, 127m, seconds).")
+    p_prog.add_argument("--season", type=int, help="Current season number (1-indexed).")
+    p_prog.add_argument("--episode", type=int, help="Episodes watched in current season.")
+    p_prog.add_argument("--seasons-json", help="JSON array of seasons: '[{\"season\":1,\"episodes\":12}]'.")
+    p_prog.add_argument("--preface", help="Preface pages read (integer or Roman numeral e.g. xii).")
+    p_prog.add_argument("--total-preface", help="Total preface pages (integer or Roman numeral e.g. xxiv).")
+    p_prog.add_argument("--page", type=int, help="Current main page read.")
+    p_prog.add_argument("--total-pages", type=int, help="Total main pages.")
+    p_prog.add_argument("--clear", action="store_true", help="Clear progress metadata.")
+    p_prog.set_defaults(func=cmd_progress)
 
     p_undo = sub.add_parser("undo", help="Undo the most recent catalog mutation.")
     p_undo.set_defaults(func=cmd_undo)

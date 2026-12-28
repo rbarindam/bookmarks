@@ -2,30 +2,144 @@
   "use strict";
 
   const TYPE_META = {
-    movie: { label: "Movie", plural: "Movies", color: "#f59e0b" },
-    series: { label: "Series", plural: "Series", color: "#38bdf8" },
-    anime: { label: "Anime", plural: "Anime", color: "#fb7185" },
-    "anime-movie": { label: "Anime Movie", plural: "Anime Movies", color: "#fb7185" },
-    book: { label: "Book", plural: "Books", color: "#2dd4bf" },
-    audio: { label: "Audio", plural: "Audio", color: "#c084fc" },
-    podcast: { label: "Podcast", plural: "Podcasts", color: "#e879f9" },
-    app: { label: "App Idea", plural: "App Ideas", color: "#34d399" },
-    "app-link": { label: "App", plural: "Apps", color: "#10b981" },
-    story: { label: "Story", plural: "Stories", color: "#fb923c" },
-    video: { label: "Video", plural: "Videos", color: "#a78bfa" },
-    link: { label: "Link", plural: "Links", color: "#818cf8" },
+    movie: { label: "Movie", plural: "Movies", color: "#ea580c" },
+    series: { label: "Series", plural: "Series", color: "#0284c7" },
+    anime: { label: "Anime", plural: "Anime", color: "#e11d48" },
+    "anime-movie": { label: "Anime Movie", plural: "Anime Movies", color: "#e11d48" },
+    book: { label: "Book", plural: "Books", color: "#0d9488" },
+    audio: { label: "Audio", plural: "Audio", color: "#9333ea" },
+    podcast: { label: "Podcast", plural: "Podcasts", color: "#c026d3" },
+    app: { label: "App Idea", plural: "App Ideas", color: "#10b981" },
+    "app-link": { label: "App", plural: "Apps", color: "#059669" },
+    story: { label: "Story", plural: "Stories", color: "#f97316" },
+    video: { label: "Video", plural: "Videos", color: "#7c3aed" },
+    link: { label: "Link", plural: "Links", color: "#4f46e5" },
+  };
+
+  const FOLDER_STYLE = {
+    Movies: { fg: "#ea580c", bgLight: "#ffedd5", bgDark: "rgba(234,88,12,0.18)" },
+    Series: { fg: "#0284c7", bgLight: "#e0f2fe", bgDark: "rgba(2,132,199,0.18)" },
+    Anime: { fg: "#e11d48", bgLight: "#ffe4e6", bgDark: "rgba(225,29,72,0.18)" },
+    Books: { fg: "#0d9488", bgLight: "#ccfbf1", bgDark: "rgba(13,148,136,0.18)" },
+    Audio: { fg: "#9333ea", bgLight: "#f3e8ff", bgDark: "rgba(147,51,234,0.18)" },
+    Apps: { fg: "#10b981", bgLight: "#d1fae5", bgDark: "rgba(16,185,129,0.18)" },
+    Videos: { fg: "#7c3aed", bgLight: "#ede9fe", bgDark: "rgba(124,58,237,0.18)" },
+    Stories: { fg: "#f97316", bgLight: "#ffedd5", bgDark: "rgba(249,115,22,0.18)" },
+    Links: { fg: "#4f46e5", bgLight: "#e0e7ff", bgDark: "rgba(79,70,229,0.18)" },
+  };
+
+  const HERO_THEMES = {
+    "": {
+      label: "Home",
+      desc: "Your curated collection, beautifully organised.",
+      skyLight: ["#edf1fb", "#e9e8fb", "#f9eadf", "#dbe4fb"],
+      skyDark: ["#1c2235", "#2c2a50", "#1a2234", "#121826"],
+      sunLight: "#fed7aa", sunDark: "#f59e0b",
+      hillsLight: ["#9ca8d6", "#6b7ba8", "#415278"],
+      hillsDark: ["#31395f", "#1e2740", "#101626"],
+    },
+    __highlight__: {
+      label: "Highlight",
+      desc: "Top-rated picks (80% and above).",
+      skyLight: ["#fff8eb", "#fef0cc", "#fde6cf", "#f8efe4"],
+      skyDark: ["#281f12", "#3a2914", "#211c1f", "#141216"],
+      sunLight: "#fcd34d", sunDark: "#f59e0b",
+      hillsLight: ["#d4a66a", "#a37444", "#664628"],
+      hillsDark: ["#5b401f", "#3a2917", "#1e160d"],
+    },
+    __recent__: {
+      label: "Recently Added",
+      desc: "Latest additions to your library.",
+      skyLight: ["#eef6ff", "#ddeafe", "#e7e8fb", "#f2effc"],
+      skyDark: ["#141f33", "#1e2849", "#171d32", "#101424"],
+      sunLight: "#c4b5fd", sunDark: "#818cf8",
+      hillsLight: ["#8fa3d4", "#5c70a8", "#384675"],
+      hillsDark: ["#2b3863", "#1b2442", "#0f1529"],
+    },
+    Movies: {
+      desc: "Films to watch, rewatch, and remember.",
+      skyLight: ["#fff3e6", "#fde2c4", "#f9d5c0", "#f6e7dc"],
+      skyDark: ["#2a1a16", "#3d2218", "#1e1620", "#141016"],
+      sunLight: "#fdba74", sunDark: "#fb923c",
+      hillsLight: ["#d4956a", "#a3634a", "#5c342e"],
+      hillsDark: ["#5b3428", "#3a211d", "#1d1213"],
+    },
+    Series: {
+      desc: "Shows in rotation and long-form binges.",
+      skyLight: ["#e6f3ff", "#cfe7fb", "#dde9fb", "#e8f2fc"],
+      skyDark: ["#112034", "#182d49", "#122238", "#0c1626"],
+      sunLight: "#bae6fd", sunDark: "#38bdf8",
+      hillsLight: ["#73a8d4", "#4478ab", "#264e7a"],
+      hillsDark: ["#1e456e", "#152f4d", "#0c1c30"],
+    },
+    Anime: {
+      desc: "Sakura arcs, comfort rewatches & new seasons.",
+      skyLight: ["#fff0f4", "#fde0e8", "#f7dce9", "#eef0fb"],
+      skyDark: ["#2b1622", "#3a1d31", "#201729", "#15101d"],
+      sunLight: "#fecdd3", sunDark: "#fb7185",
+      hillsLight: ["#d88ca8", "#a4587e", "#613554"],
+      hillsDark: ["#5c2946", "#3c1c32", "#1e101c"],
+    },
+    Books: {
+      desc: "Reading shelf, highlights & takeaways.",
+      skyLight: ["#eafaf5", "#d3f3e8", "#e2f5f0", "#edf7f2"],
+      skyDark: ["#102420", "#15332d", "#112523", "#0b1817"],
+      sunLight: "#99f6e4", sunDark: "#2dd4bf",
+      hillsLight: ["#6fb3a2", "#3d8576", "#23544c"],
+      hillsDark: ["#1d4d44", "#143530", "#0b201d"],
+    },
+    Audio: {
+      desc: "Albums, podcasts & deep listens.",
+      skyLight: ["#f6efff", "#e9ddfc", "#efe6fb", "#eceaf9"],
+      skyDark: ["#211635", "#311e52", "#1d162f", "#130f22"],
+      sunLight: "#d8b4fe", sunDark: "#c084fc",
+      hillsLight: ["#a685d4", "#7250a8", "#452f72"],
+      hillsDark: ["#3f2768", "#291a47", "#160f29"],
+    },
+    Apps: {
+      desc: "Tools, utilities & product ideas worth building.",
+      skyLight: ["#ebf3ff", "#dce8fd", "#e6eefc", "#f1f4fc"],
+      skyDark: ["#141c30", "#1e2a47", "#151d32", "#0e1424"],
+      sunLight: "#a5b4fc", sunDark: "#818cf8",
+      hillsLight: ["#7f97cc", "#4e679e", "#2b3e6b"],
+      hillsDark: ["#24365e", "#182542", "#0e1629"],
+    },
+    Videos: {
+      desc: "Talks, essays & deep dives saved for later.",
+      skyLight: ["#f3efff", "#e5ddfc", "#efe6fb", "#e8eafc"],
+      skyDark: ["#1f1733", "#2e1f4d", "#1b162f", "#120f22"],
+      sunLight: "#ddd6fe", sunDark: "#a78bfa",
+      hillsLight: ["#9e88d4", "#6e55a8", "#433172"],
+      hillsDark: ["#3b2968", "#271c47", "#161029"],
+    },
+    Stories: {
+      desc: "Essays, fiction & memorable reads.",
+      skyLight: ["#fff3eb", "#fde2cf", "#f9dfd0", "#f6ebe3"],
+      skyDark: ["#2a1a12", "#3d2417", "#20171d", "#141015"],
+      sunLight: "#fed7aa", sunDark: "#fb923c",
+      hillsLight: ["#d49a73", "#a36844", "#5c3926"],
+      hillsDark: ["#5b3622", "#3a2217", "#1d120d"],
+    },
+    Links: {
+      desc: "References, tools & corners of the web.",
+      skyLight: ["#eef1fd", "#dfe5fb", "#eaeafa", "#f2f4fc"],
+      skyDark: ["#161b30", "#22294a", "#171c31", "#0f1323"],
+      sunLight: "#c7d2fe", sunDark: "#818cf8",
+      hillsLight: ["#8c98cc", "#5765a0", "#313b6e"],
+      hillsDark: ["#2a3461", "#1a2242", "#0f1428"],
+    },
   };
 
   const STATUS_ORDER = ["wishlisted", "in-progress", "complete", "abandoned", "bookmarked", "booked", "bought", "rented"];
-  const STATUS_COLORS = {
-    booked: "var(--status-booked)",
-    bought: "var(--status-bought)",
-    rented: "var(--status-rented)",
-    wishlisted: "var(--status-wishlisted)",
-    "in-progress": "var(--status-progress)",
-    complete: "var(--status-complete)",
-    abandoned: "var(--status-abandoned)",
-    bookmarked: "var(--status-bookmarked)",
+  const STATUS_HEX = {
+    wishlisted: "#d97706",
+    "in-progress": "#0284c7",
+    complete: "#059669",
+    abandoned: "#e11d48",
+    bookmarked: "#7c3aed",
+    booked: "#0ea5e9",
+    bought: "#0d9488",
+    rented: "#ea580c",
   };
   const CANONICAL_STATUS_LABELS = {
     booked: "Booked",
@@ -40,103 +154,35 @@
   const VIDEO_TYPES = new Set(["movie", "series", "anime", "anime-movie", "video"]);
   const BOOK_TYPES = new Set(["book", "story"]);
   const AUDIO_TYPES = new Set(["audio", "podcast"]);
+  const TIME_PROGRESS_TYPES = new Set(["movie", "anime-movie", "video", "audio", "podcast"]);
+  const EPISODE_PROGRESS_TYPES = new Set(["series", "anime"]);
   const RENTED_TYPES = new Set(["movie", "series", "app-link", "book", "video"]);
   const BOOKED_TYPES = new Set(["movie", "book"]);
 
   const FOLDER_ORDER = ["Movies", "Series", "Anime", "Books", "Audio", "Apps", "Videos", "Stories", "Links"];
 
   const LINK_LABEL_EXACT = {
-    "amzn.in": "amazon",
-    "amzn.to": "amazon",
-    "amzn.eu": "amazon",
-    "a.co": "amazon",
-    "fkrt.it": "flipkart",
-    "youtu.be": "youtube",
-    "spoti.fi": "spotify",
-    "redd.it": "reddit",
-    "podcasts.apple.com": "apple podcasts",
-    "apps.apple.com": "app store",
-    "books.apple.com": "apple books",
-    "music.apple.com": "apple music",
-    "tv.apple.com": "apple tv",
-    "play.google.com": "google play",
-    "books.google.com": "google books",
-    "books.google.co.in": "google books",
-    "primevideo.com": "prime video",
-    "myanimelist.net": "mal",
-    "anilist.co": "anilist",
-    "openlibrary.org": "open library",
-    "thestorygraph.com": "storygraph",
-    "disneyplus.com": "disney+",
-    "jiohotstar.com": "hotstar",
-    "hotstar.com": "hotstar",
-    "jiocinema.com": "jiocinema",
-    "sonyliv.com": "sonyliv",
-    "zee5.com": "zee5",
-    "crunchyroll.com": "crunchyroll",
-    "letterboxd.com": "letterboxd",
-    "goodreads.com": "goodreads",
-    "tvmaze.com": "tvmaze",
-    "imdb.com": "imdb",
-    "netflix.com": "netflix",
-    "youtube.com": "youtube",
-    "vimeo.com": "vimeo",
-    "spotify.com": "spotify",
-    "github.com": "github",
-    "reddit.com": "reddit",
-    "medium.com": "medium",
-    "substack.com": "substack",
-    "mubi.com": "mubi",
-    "kobo.com": "kobo",
-    "flipkart.com": "flipkart",
+    "amzn.in": "amazon", "amzn.to": "amazon", "amzn.eu": "amazon", "a.co": "amazon",
+    "fkrt.it": "flipkart", "youtu.be": "youtube", "spoti.fi": "spotify", "redd.it": "reddit",
+    "podcasts.apple.com": "apple podcasts", "apps.apple.com": "app store",
+    "books.apple.com": "apple books", "music.apple.com": "apple music", "tv.apple.com": "apple tv",
+    "play.google.com": "google play", "books.google.com": "google books", "books.google.co.in": "google books",
+    "primevideo.com": "prime video", "myanimelist.net": "mal", "anilist.co": "anilist",
+    "openlibrary.org": "open library", "thestorygraph.com": "storygraph", "disneyplus.com": "disney+",
+    "jiohotstar.com": "hotstar", "hotstar.com": "hotstar", "jiocinema.com": "jiocinema",
+    "sonyliv.com": "sonyliv", "zee5.com": "zee5", "crunchyroll.com": "crunchyroll",
+    "letterboxd.com": "letterboxd", "goodreads.com": "goodreads", "tvmaze.com": "tvmaze",
+    "imdb.com": "imdb", "netflix.com": "netflix", "youtube.com": "youtube", "vimeo.com": "vimeo",
+    "spotify.com": "spotify", "github.com": "github", "reddit.com": "reddit", "medium.com": "medium",
+    "substack.com": "substack", "mubi.com": "mubi", "kobo.com": "kobo", "flipkart.com": "flipkart",
   };
-
   const LINK_PREFIX_MATCH = [
-    ["amazon.", "amazon"],
-    ["audible.", "audible"],
-    ["kindle.", "kindle"],
-    ["books.google.", "google books"],
+    ["amazon.", "amazon"], ["audible.", "audible"], ["kindle.", "kindle"], ["books.google.", "google books"],
   ];
-
   const TWO_PART_TLDS = new Set([
     "co.in", "co.uk", "co.jp", "co.nz", "co.za", "com.au", "com.br", "com.sg",
     "org.uk", "net.in", "gov.in", "ac.in", "ac.uk",
   ]);
-
-  const THEME_ORDER = ["auto", "light", "dark"];
-  const mqlDark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  const isHttp = window.location.protocol === "http:" || window.location.protocol === "https:";
-
-  const state = {
-    items: [],
-    browsers: [],
-    serverOnline: false,
-    undo: { available: false, count: 0, latest: null, redo: { available: false, count: 0, latest: null } },
-    folder: "",
-    typeFilter: "",
-    statusFilter: "",
-    tag: "",
-    query: "",
-    sort: "recent",
-    view: "drive",
-    tagsExpanded: false,
-    themeMode: "auto",
-    cardZoom: 1,
-    hidePrivate: true,
-    modalItemId: null,
-    modalMode: "view", // "view" | "edit"
-    modalZoomed: false,
-    showAddHistoryForm: false,
-    draggingHistoryIdx: null,
-    editingHistoryIdx: null,
-    showAddLinkForm: false,
-    currentFiltered: [], // items shown in active view (for arrow-key modal stepping)
-    allMatching: [], // ALL items matching folder (incl. subfolders) + active filters
-    selectedIds: new Set(),
-    lastSelectedId: null,
-    draggingIds: [],
-    authBusy: false,
-  };
 
   const SORT_OPTIONS = [
     { value: "recent", label: "Recent" },
@@ -147,33 +193,88 @@
     { value: "folder", label: "Folder" },
   ];
 
+  const THEME_ORDER = ["auto", "light", "dark"];
+  const mqlDark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  const isHttp = window.location.protocol === "http:" || window.location.protocol === "https:";
+  const RECENT_LIMIT = 12;
+  const HIGHLIGHT_MIN_RATING = 8.0;
+
+  const state = {
+    items: [],
+    folderMeta: {},
+    browsers: [],
+    serverOnline: false,
+    undo: { available: false, count: 0, latest: null, redo: { available: false, count: 0, latest: null } },
+    folder: "",
+    smart: "all", // "all" | "highlight" | "recent"
+    statusFilter: "",
+    tag: "",
+    query: "",
+    sort: "recent",
+    view: "drive",
+    tagsExpanded: false,
+    themeMode: "auto",
+    cardZoom: 1,
+    hidePrivate: true,
+    scrolledSlim: false,
+    editingHeroDesc: false,
+    modalItemId: null,
+    modalMode: "view",
+    modalZoomed: false,
+    showAddHistoryForm: false,
+    draggingHistoryIdx: null,
+    editingHistoryIdx: null,
+    showAddLinkForm: false,
+    showSeasonsEditor: false,
+    currentFiltered: [],
+    allMatching: [],
+    selectedIds: new Set(),
+    lastSelectedId: null,
+    draggingIds: [],
+    authBusy: false,
+  };
+
   const els = {
     homeBtn: document.getElementById("homeBtn"),
+    sbSmart: document.getElementById("sbSmart"),
+    sbFolders: document.getElementById("sbFolders"),
+    sbFolderCount: document.getElementById("sbFolderCount"),
+    sbTagsSection: document.getElementById("sbTagsSection"),
+    sbTagCount: document.getElementById("sbTagCount"),
+    sbTags: document.getElementById("sbTags"),
+    mainScroll: document.getElementById("mainScroll"),
+    heroSticky: document.getElementById("heroSticky"),
+    hero: document.getElementById("hero"),
+    heroSvg: document.getElementById("heroSvg"),
     breadcrumbs: document.getElementById("breadcrumbs"),
+    heroDescRow: document.getElementById("heroDescRow"),
+    heroDesc: document.getElementById("heroDesc"),
+    heroEditBtn: document.getElementById("heroEditBtn"),
+    heroDescForm: document.getElementById("heroDescForm"),
+    heroDescInput: document.getElementById("heroDescInput"),
+    heroDescCancel: document.getElementById("heroDescCancel"),
+    statNum: document.getElementById("statNum"),
+    statLbl: document.getElementById("statLbl"),
     searchInput: document.getElementById("searchInput"),
     sortWrap: document.getElementById("sortWrap"),
     sortBtn: document.getElementById("sortBtn"),
+    sortLbl: document.getElementById("sortLbl"),
     sortMenu: document.getElementById("sortMenu"),
     undoBtn: document.getElementById("undoBtn"),
     redoBtn: document.getElementById("redoBtn"),
-    blurToggle: document.getElementById("blurToggle"),
-    eyeIconShown: document.getElementById("eyeIconShown"),
-    eyeIconHidden: document.getElementById("eyeIconHidden"),
     themeToggle: document.getElementById("themeToggle"),
     themeIconAuto: document.getElementById("themeIconAuto"),
     themeIconLight: document.getElementById("themeIconLight"),
     themeIconDark: document.getElementById("themeIconDark"),
     shutdownBtn: document.getElementById("shutdownBtn"),
     zoomControl: document.getElementById("zoomControl"),
-    zoomSlider: document.getElementById("zoomSlider"),
+    zoomOutBtn: document.getElementById("zoomOutBtn"),
+    zoomInBtn: document.getElementById("zoomInBtn"),
     zoomResetBtn: document.getElementById("zoomResetBtn"),
-    fabDock: document.getElementById("fabDock"),
     trashFab: document.getElementById("trashFab"),
     trashFabCount: document.getElementById("trashFabCount"),
     addBtn: document.getElementById("addBtn"),
     statusBar: document.getElementById("statusBar"),
-    countsBar: document.getElementById("countsBar"),
-    tagsBar: document.getElementById("tagsBar"),
     activeFilters: document.getElementById("activeFilters"),
     catalogContainer: document.getElementById("catalogContainer"),
     footerStats: document.getElementById("footerStats"),
@@ -200,17 +301,13 @@
     const node = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
       if (v === null || v === undefined || v === false) continue;
-      if (k === "className") {
-        node.className = v;
-      } else if (k === "dataset") {
+      if (k === "className") node.className = v;
+      else if (k === "dataset") {
         for (const [dk, dv] of Object.entries(v)) node.dataset[dk] = dv;
       } else if (k.startsWith("on") && typeof v === "function") {
         node.addEventListener(k.slice(2).toLowerCase(), v);
-      } else if (v === true) {
-        node.setAttribute(k, "");
-      } else {
-        node.setAttribute(k, String(v));
-      }
+      } else if (v === true) node.setAttribute(k, "");
+      else node.setAttribute(k, String(v));
     }
     const list = Array.isArray(children) ? children : [children];
     for (const child of list) {
@@ -224,7 +321,7 @@
     return node;
   }
 
-  function svgIcon(paths, size = 15, fill = "none") {
+  function svgIcon(paths, size = 14, fill = "none", strokeWidth = 1.95) {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
     svg.setAttribute("width", String(size));
@@ -232,7 +329,7 @@
     svg.setAttribute("viewBox", "0 0 24 24");
     svg.setAttribute("fill", fill);
     svg.setAttribute("stroke", "currentColor");
-    svg.setAttribute("stroke-width", "1.9");
+    svg.setAttribute("stroke-width", String(strokeWidth));
     svg.setAttribute("stroke-linecap", "round");
     svg.setAttribute("stroke-linejoin", "round");
     for (const d of paths) {
@@ -286,6 +383,162 @@
     }
   }
 
+  // ---- Roman numeral & Duration & Progress helpers ----
+
+  function intToRoman(num) {
+    const n = Math.floor(Number(num));
+    if (!Number.isFinite(n) || n <= 0 || n > 3999) return String(num || "");
+    const table = [
+      [1000, "m"], [900, "cm"], [500, "d"], [400, "cd"],
+      [100, "c"], [90, "xc"], [50, "l"], [40, "xl"],
+      [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"],
+    ];
+    let rem = n;
+    let out = "";
+    for (const [val, sym] of table) {
+      while (rem >= val) {
+        out += sym;
+        rem -= val;
+      }
+    }
+    return out;
+  }
+
+  function parseRomanOrInt(raw, { allowZero = true } = {}) {
+    if (raw === null || raw === undefined) return null;
+    const s = String(raw).trim().toLowerCase();
+    if (!s) return null;
+    if (/^\d+$/.test(s)) {
+      const n = parseInt(s, 10);
+      if (n < 0 || (!allowZero && n === 0)) return NaN;
+      return n;
+    }
+    if (!/^m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$/.test(s)) return NaN;
+    const vals = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
+    let total = 0;
+    let prev = 0;
+    for (let i = s.length - 1; i >= 0; i--) {
+      const v = vals[s[i]];
+      if (v < prev) total -= v;
+      else { total += v; prev = v; }
+    }
+    return total > 0 && total <= 3999 ? total : NaN;
+  }
+
+  function formatSecondsClock(secs, { forceHours = false } = {}) {
+    const s = Math.max(0, Math.round(Number(secs) || 0));
+    const hrs = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const rem = s % 60;
+    if (hrs > 0 || forceHours) {
+      return `${hrs}:${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+    }
+    return `${mins}:${String(rem).padStart(2, "0")}`;
+  }
+
+  function parseDurationInput(raw) {
+    const s = String(raw ?? "").trim();
+    if (!s) return null;
+    if (/^\d+$/.test(s)) return parseInt(s, 10);
+    const mClock = s.match(/^(\d{1,3}):(\d{1,2})(?::(\d{1,2}))?$/);
+    if (mClock) {
+      const a = parseInt(mClock[1], 10);
+      const b = parseInt(mClock[2], 10);
+      const c = mClock[3] !== undefined ? parseInt(mClock[3], 10) : null;
+      return c !== null ? a * 3600 + b * 60 + c : a * 60 + b;
+    }
+    const low = s.toLowerCase();
+    const hm = low.match(/(\d+)\s*(?:h|hr|hrs|hour|hours)\b/);
+    const mm = low.match(/(\d+)\s*(?:m|min|mins|minute|minutes)\b/);
+    const sm = low.match(/(\d+)\s*(?:s|sec|secs|second|seconds)\b/);
+    if (hm || mm || sm) {
+      return (hm ? parseInt(hm[1], 10) * 3600 : 0) +
+        (mm ? parseInt(mm[1], 10) * 60 : 0) +
+        (sm ? parseInt(sm[1], 10) : 0);
+    }
+    return NaN;
+  }
+
+  function progressKindForType(itemType) {
+    if (TIME_PROGRESS_TYPES.has(itemType)) return "time";
+    if (EPISODE_PROGRESS_TYPES.has(itemType)) return "episodes";
+    if (itemType === "book") return "pages";
+    return null;
+  }
+
+  function getProgressDisplay(item) {
+    const p = item && item.progress;
+    if (!p || typeof p !== "object") return null;
+    const kind = p.kind || progressKindForType(item.type);
+
+    if (kind === "time") {
+      const cur = p.current_seconds;
+      const tot = p.total_seconds;
+      if (cur === null || cur === undefined || cur <= 0) return null;
+      const forceH = (tot && tot >= 3600) || cur >= 3600;
+      const label = tot && tot > 0
+        ? `${formatSecondsClock(cur, { forceHours: forceH })} / ${formatSecondsClock(tot, { forceHours: forceH })}`
+        : formatSecondsClock(cur, { forceHours: forceH });
+      const pct = tot && tot > 0 ? Math.min(100, Math.max(0, (cur / tot) * 100)) : 0;
+      return { kind: "time", label, pct, hasTotal: Boolean(tot && tot > 0) };
+    }
+
+    if (kind === "episodes") {
+      const seasons = Array.isArray(p.seasons) ? p.seasons : [];
+      const curS = p.current_season || (seasons[0]?.season || 1);
+      const curE = p.current_episode;
+      if (curE === null || curE === undefined || (curE <= 0 && curS <= 1)) return null;
+      const epVal = Math.max(0, Number(curE) || 0);
+      const seasonObj = seasons.find((s) => Number(s.season) === Number(curS));
+      const total = seasonObj && seasonObj.episodes ? Number(seasonObj.episodes) : null;
+      const label = total && total > 0
+        ? `S${curS} · ${epVal} / ${total} episodes`
+        : `S${curS} · ${epVal} ep${epVal === 1 ? "" : "s"}`;
+      const pct = total && total > 0 ? Math.min(100, Math.max(0, (epVal / total) * 100)) : 0;
+      return { kind: "episodes", label, pct, hasTotal: Boolean(total && total > 0) };
+    }
+
+    if (kind === "pages") {
+      const curPref = p.current_preface;
+      const totPref = p.total_preface;
+      const curPage = p.current_page;
+      const totPage = p.total_pages;
+      const hasPrefLogged = curPref !== null && curPref !== undefined && curPref > 0;
+      const hasPageLogged = curPage !== null && curPage !== undefined && curPage > 0;
+      if (!hasPrefLogged && !hasPageLogged) return null;
+
+      const prefStr = hasPrefLogged
+        ? (totPref ? `${intToRoman(curPref)} / ${intToRoman(totPref)}` : intToRoman(curPref))
+        : "";
+      const pageStr = hasPageLogged
+        ? (totPage ? `p. ${curPage} / ${totPage}` : `p. ${curPage}`)
+        : "";
+
+      const combinedTot = (Number(totPref) || 0) + (Number(totPage) || 0);
+      let combinedCur = 0;
+      if (hasPageLogged) {
+        const effPref = hasPrefLogged ? Number(curPref) : (Number(totPref) || 0);
+        combinedCur = effPref + Number(curPage);
+      } else if (hasPrefLogged) {
+        combinedCur = Number(curPref);
+      }
+
+      let label = "";
+      if (hasPrefLogged && !hasPageLogged) {
+        label = totPage ? `preface ${prefStr}` : `preface ${prefStr}`;
+      } else if (hasPrefLogged && hasPageLogged && totPref && curPref < totPref) {
+        label = `${intToRoman(curPref)}/${intToRoman(totPref)} · ${pageStr}`;
+      } else {
+        label = pageStr || prefStr;
+      }
+
+      const pct = combinedTot > 0 ? Math.min(100, Math.max(0, (combinedCur / combinedTot) * 100)) : 0;
+      return { kind: "pages", label, pct, hasTotal: combinedTot > 0 };
+    }
+
+    return null;
+  }
+
   function normalizeStatusKey(raw) {
     const k = String(raw || "").toLowerCase();
     if (STATUS_ORDER.includes(k)) return k;
@@ -309,7 +562,7 @@
     return list;
   }
 
-  function statusLabel(status, itemType = "link", folder = "") {
+  function statusLabel(status, itemType = "link") {
     const canon = normalizeStatusKey(status);
     const isAppLink = itemType === "app-link";
     if (canon === "bookmarked") return "Bookmarked";
@@ -347,20 +600,14 @@
 
   function todayInputDate() {
     const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
   function toInputDate(iso) {
     if (!iso) return todayInputDate();
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return todayInputDate();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
 
   function formatDate(iso, short = false) {
@@ -368,10 +615,7 @@
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return "";
     if (short) {
-      const sameYear = d.getFullYear() === new Date().getFullYear();
-      return d.toLocaleDateString(undefined, sameYear
-        ? { month: "short", day: "numeric" }
-        : { month: "short", day: "numeric", year: "2-digit" });
+      return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
     }
     return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
   }
@@ -386,9 +630,7 @@
   function showToast(message, isError = false) {
     const t = h("div", { className: `toast${isError ? " error" : ""}` }, message);
     els.toastStack.appendChild(t);
-    setTimeout(() => {
-      t.remove();
-    }, isError ? 5200 : 3200);
+    setTimeout(() => t.remove(), isError ? 5200 : 3200);
   }
 
   async function api(path, { method = "GET", body = null } = {}) {
@@ -422,22 +664,25 @@
       rel: "noopener noreferrer",
       ...extra,
     };
+    const origClick = extra.onClick;
+    props.onClick = async (e) => {
+      e.stopPropagation();
+      if (origClick) origClick(e);
+      if (chosen && state.serverOnline) {
+        e.preventDefault();
+        const bLabel = browserLabel(chosen);
+        const { data } = await api("/api/open-link", {
+          method: "POST",
+          body: { url: href, browser: chosen },
+        });
+        if (!data || !data.ok) {
+          showToast((data && data.error) || `Could not open link in ${bLabel}`, true);
+        }
+      }
+    };
     if (chosen) {
       const bLabel = browserLabel(chosen);
       props.title = props.title ? `${props.title} (opens in ${bLabel})` : `${href} (opens in ${bLabel})`;
-      if (state.serverOnline) {
-        props.onClick = async (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          const { data } = await api("/api/open-link", {
-            method: "POST",
-            body: { url: href, browser: chosen },
-          });
-          if (!data || !data.ok) {
-            showToast((data && data.error) || `Could not open link in ${bLabel}`, true);
-          }
-        };
-      }
     }
     return props;
   }
@@ -447,31 +692,31 @@
     return itemFolder === prefix || itemFolder.startsWith(prefix + "/");
   }
 
+  function rootFolderOf(folderPath) {
+    return (folderPath || "").split("/").filter(Boolean)[0] || "";
+  }
+
+  function folderStyleFor(folderPath) {
+    const root = rootFolderOf(folderPath);
+    const dark = document.documentElement.getAttribute("data-theme") === "dark";
+    const s = FOLDER_STYLE[root] || { fg: "#64748b", bgLight: "#e2e8f0", bgDark: "rgba(100,116,139,0.22)" };
+    return { fg: s.fg, bg: dark ? s.bgDark : s.bgLight };
+  }
+
   function folderColor(folderPath) {
-    const low = (folderPath || "").toLowerCase();
-    if (low.startsWith("anime")) return "#fb7185";
-    if (low.startsWith("movies")) return "#f59e0b";
-    if (low.startsWith("series")) return "#38bdf8";
-    if (low.startsWith("books")) return "#2dd4bf";
-    if (low.startsWith("audio")) return "#c084fc";
-    if (low.startsWith("apps")) return "#34d399";
-    if (low.startsWith("stories")) return "#fb923c";
-    if (low.startsWith("videos")) return "#a78bfa";
-    if (low.startsWith("links")) return "#818cf8";
-    return "#94a3b8";
+    return folderStyleFor(folderPath).fg;
+  }
+
+  function addedMs(item) {
+    const raw = item.added_at || item.updated_at || "";
+    const ms = raw ? Date.parse(raw) : 0;
+    return Number.isFinite(ms) ? ms : 0;
   }
 
   function lastUpdatedMs(item) {
     const raw = item.updated_at || item.added_at || "";
-    if (!raw) return 0;
-    const ms = Date.parse(raw);
+    const ms = raw ? Date.parse(raw) : 0;
     return Number.isFinite(ms) ? ms : 0;
-  }
-
-  function sortByRecent(list) {
-    return [...list].sort(
-      (a, b) => lastUpdatedMs(b) - lastUpdatedMs(a) || (a.title || "").localeCompare(b.title || "")
-    );
   }
 
   function sortItems(list) {
@@ -500,39 +745,47 @@
     return state.hidePrivate ? state.items.filter((it) => !it.nsfw) : state.items;
   }
 
+  function getHighlightItems(pool) {
+    return pool.filter((it) => it.rating !== null && it.rating !== undefined && Number(it.rating) >= HIGHLIGHT_MIN_RATING);
+  }
+
+  function getRecentIds(pool) {
+    return new Set(
+      [...pool]
+        .sort((a, b) => addedMs(b) - addedMs(a) || (a.title || "").localeCompare(b.title || ""))
+        .slice(0, RECENT_LIMIT)
+        .map((it) => it.id)
+    );
+  }
+
   function getScopeItems() {
-    return getVisibleItems().filter((it) => isInFolder(it.folder, state.folder));
+    const base = getVisibleItems();
+    if (state.folder) return base.filter((it) => isInFolder(it.folder, state.folder));
+    if (state.smart === "highlight") return getHighlightItems(base);
+    if (state.smart === "recent") {
+      const recentIds = getRecentIds(base);
+      return base.filter((it) => recentIds.has(it.id));
+    }
+    return base;
   }
 
   function hasActiveFilter() {
-    return Boolean(state.typeFilter || state.statusFilter || state.tag || state.query.trim());
+    return Boolean(state.statusFilter || state.tag || state.query.trim());
   }
 
-  function getFilteredItems({ ignoreStatus = false } = {}) {
-    const statusLabelForItem = (st, it) => statusLabel(st, it.type, it.folder);
+  function getFilteredItems({ ignoreStatus = false, ignoreTag = false } = {}) {
     const q = state.query.trim().toLowerCase();
     const list = getScopeItems().filter((it) => {
-      if (state.typeFilter && it.type !== state.typeFilter) return false;
       if (!ignoreStatus && state.statusFilter && normalizeStatusKey(it.status) !== state.statusFilter) return false;
-      if (state.tag && !(it.tags || []).some((t) => t.toLowerCase() === state.tag.toLowerCase())) return false;
+      if (!ignoreTag && state.tag && !(it.tags || []).some((t) => t.toLowerCase() === state.tag.toLowerCase())) return false;
       if (q) {
         const hay = [
-          it.title,
-          it.folder,
-          it.type,
-          it.status,
-          statusLabelForItem(it.status, it),
-          it.meta,
-          it.summary,
-          it.notes,
-          it.domain,
-          it.url,
+          it.title, it.folder, it.type, it.status, statusLabel(it.status, it.type),
+          it.meta, it.summary, it.notes, it.domain, it.url,
           it.year ? String(it.year) : "",
           ...(it.tags || []),
           ...((it.links || []).map((l) => `${l.label} ${l.url}`)),
-        ]
-          .join(" ")
-          .toLowerCase();
+        ].join(" ").toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -541,11 +794,9 @@
   }
 
   function inferUniformType(items) {
-    if (state.typeFilter) return state.typeFilter;
     if (items.length === 0) return null;
     const types = new Set(items.map((it) => it.type));
     if (types.size === 1) return items[0].type;
-    // Check if all fall in same verb family
     if (Array.from(types).every((t) => VIDEO_TYPES.has(t))) return "movie";
     if (Array.from(types).every((t) => BOOK_TYPES.has(t))) return "book";
     if (Array.from(types).every((t) => AUDIO_TYPES.has(t))) return "audio";
@@ -582,15 +833,10 @@
         labelParts.push(only);
         targetPath = `${targetPath}/${only}`;
       }
-      const td = targetPath.split("/").length;
-      const childNames = Array.from(
-        new Set(entry.items.map((it) => it.folder.split("/")[td]).filter(Boolean))
-      ).sort();
       result.push({
         label: labelParts.join(" / "),
         fullPath: targetPath,
         count: entry.items.length,
-        subtitle: childNames.slice(0, 4).join(" · "),
       });
     }
 
@@ -605,14 +851,30 @@
     return result;
   }
 
-  function selectFolder(path) {
+  function selectFolder(path, { keepFilters = true } = {}) {
     state.folder = path;
-    state.tag = "";
-    state.typeFilter = "";
+    state.smart = "all";
+    state.editingHeroDesc = false;
+    if (!keepFilters) {
+      state.statusFilter = "";
+      state.tag = "";
+      state.query = "";
+      if (els.searchInput) els.searchInput.value = "";
+    }
     state.tagsExpanded = false;
     clearSelection({ silent: true });
     render();
-    window.scrollTo({ top: 0, behavior: "instant" });
+    if (els.mainScroll) els.mainScroll.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function selectSmart(smartKey) {
+    state.folder = "";
+    state.smart = smartKey;
+    state.editingHeroDesc = false;
+    state.tagsExpanded = false;
+    clearSelection({ silent: true });
+    render();
+    if (els.mainScroll) els.mainScroll.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function clearSelection({ silent = false } = {}) {
@@ -635,11 +897,8 @@
         return;
       }
     }
-    if (state.selectedIds.has(itemId)) {
-      state.selectedIds.delete(itemId);
-    } else {
-      state.selectedIds.add(itemId);
-    }
+    if (state.selectedIds.has(itemId)) state.selectedIds.delete(itemId);
+    else state.selectedIds.add(itemId);
     state.lastSelectedId = itemId;
     render();
   }
@@ -663,9 +922,7 @@
     try {
       e.dataTransfer.setData("application/x-bookmarks-items", JSON.stringify(ids));
       e.dataTransfer.setData("text/plain", ids.join(","));
-    } catch {
-      // ignore
-    }
+    } catch {}
     if (ids.length > 1 && e.dataTransfer.setDragImage) {
       const ghost = createDragGhost(ids.length);
       e.dataTransfer.setDragImage(ghost, 20, 16);
@@ -686,21 +943,29 @@
     document.querySelectorAll(".is-dragging").forEach((el) => el.classList.remove("is-dragging"));
   }
 
+  function parseDraggedIds(e) {
+    let ids = [];
+    try {
+      const raw = e.dataTransfer?.getData("application/x-bookmarks-items");
+      if (raw) ids = JSON.parse(raw);
+    } catch {}
+    if (!Array.isArray(ids) || ids.length === 0) ids = [...state.draggingIds];
+    return Array.isArray(ids) ? ids.filter(Boolean) : [];
+  }
+
   async function bulkRemoveItems(ids) {
     if (!state.serverOnline || !Array.isArray(ids) || ids.length === 0) return;
-    const { data } = await api("/api/bulk", {
-      method: "POST",
-      body: { action: "remove", ids },
-    });
+    const { data } = await api("/api/bulk", { method: "POST", body: { action: "remove", ids } });
     if (data.ok) {
       const removed = data.removed || [];
       if (data.undo) state.undo = data.undo;
       clearSelection({ silent: true });
       if (removed.length > 0) {
-        const msg = removed.length === 1
-          ? `Deleted "${removed[0].title}" · click Undo to restore`
-          : `Deleted ${removed.length} items · click Undo to restore`;
-        showToast(msg);
+        showToast(
+          removed.length === 1
+            ? `Deleted "${removed[0].title}" · click Undo to restore`
+            : `Deleted ${removed.length} items · click Undo to restore`
+        );
       }
       await reloadCatalog();
     } else {
@@ -718,38 +983,17 @@
       const updated = data.updated || [];
       if (data.undo) state.undo = data.undo;
       clearSelection({ silent: true });
-      if (updated.length > 0) {
-        const msg = updated.length === 1
-          ? `Marked "${updated[0].title}" as ${updated[0].status_label}`
-          : `Marked ${updated.length} items as ${statusDisplayLabel}`;
-        showToast(msg);
-      } else {
-        showToast(`Already ${statusDisplayLabel}`);
-      }
+      showToast(
+        updated.length === 0
+          ? `Already ${statusDisplayLabel}`
+          : updated.length === 1
+            ? `Marked "${updated[0].title}" as ${updated[0].status_label}`
+            : `Marked ${updated.length} items as ${statusDisplayLabel}`
+      );
       await reloadCatalog();
     } else {
       showToast(data.error || "Could not update status", true);
     }
-  }
-
-  function setView(viewName) {
-    state.view = viewName;
-    document.querySelectorAll(".seg-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.view === viewName);
-    });
-    render();
-  }
-
-  function parseDraggedIds(e) {
-    let ids = [];
-    try {
-      const raw = e.dataTransfer?.getData("application/x-bookmarks-items");
-      if (raw) ids = JSON.parse(raw);
-    } catch {
-      // ignore
-    }
-    if (!Array.isArray(ids) || ids.length === 0) ids = [...state.draggingIds];
-    return Array.isArray(ids) ? ids.filter(Boolean) : [];
   }
 
   async function bulkMoveItems(ids, targetFolder) {
@@ -762,14 +1006,13 @@
       const moved = data.moved || [];
       if (data.undo) state.undo = data.undo;
       clearSelection({ silent: true });
-      if (moved.length > 0) {
-        const msg = moved.length === 1
-          ? `Moved "${moved[0].title}" to ${moved[0].to}`
-          : `Moved ${moved.length} items to ${targetFolder}`;
-        showToast(msg);
-      } else {
-        showToast(`Already in ${targetFolder}`);
-      }
+      showToast(
+        moved.length === 0
+          ? `Already in ${targetFolder}`
+          : moved.length === 1
+            ? `Moved "${moved[0].title}" to ${moved[0].to}`
+            : `Moved ${moved.length} items to ${targetFolder}`
+      );
       await reloadCatalog();
     } else {
       showToast(data.error || `Could not move item(s) to ${targetFolder}`, true);
@@ -794,50 +1037,313 @@
       const ids = parseDraggedIds(e);
       state.draggingIds = [];
       els.statusBar.classList.remove("drag-active");
-      if (ids.length > 0) {
-        await bulkMoveItems(ids, targetFolder);
-      }
+      document.body.classList.remove("has-dragging");
+      if (ids.length > 0) await bulkMoveItems(ids, targetFolder);
     });
   }
 
-  function renderBreadcrumbs() {
+  function setView(viewName) {
+    state.view = viewName;
+    document.querySelectorAll("#viewSeg .hv-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.view === viewName);
+    });
+    render();
+  }
+
+  // ---- Hero & Sidebar Rendering ----
+
+  function currentHeroConfig() {
+    if (state.folder) {
+      const root = rootFolderOf(state.folder);
+      const baseCfg = HERO_THEMES[root] || HERO_THEMES[""];
+      const customDesc = state.folderMeta?.[state.folder]?.description;
+      return {
+        ...baseCfg,
+        label: state.folder.split("/").pop() || state.folder,
+        desc: customDesc || baseCfg.desc,
+      };
+    }
+    if (state.smart === "highlight") return HERO_THEMES.__highlight__;
+    if (state.smart === "recent") return HERO_THEMES.__recent__;
+    return HERO_THEMES[""];
+  }
+
+  function drawHero() {
+    const cfg = currentHeroConfig();
+    const dark = document.documentElement.getAttribute("data-theme") === "dark";
+    const sky = dark ? cfg.skyDark : cfg.skyLight;
+    const sun = dark ? cfg.sunDark : cfg.sunLight;
+    const hills = dark ? cfg.hillsDark : cfg.hillsLight;
+    const fade = dark ? "#141822" : sky[0];
+
+    els.heroSvg.innerHTML = `
+      <defs>
+        <linearGradient id="hsky" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="${sky[0]}"/>
+          <stop offset="48%" stop-color="${sky[1]}"/>
+          <stop offset="80%" stop-color="${sky[2]}"/>
+          <stop offset="100%" stop-color="${sky[3]}"/>
+        </linearGradient>
+        <linearGradient id="hfade" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="${fade}" stop-opacity="${dark ? "0.86" : "0.95"}"/>
+          <stop offset="52%" stop-color="${fade}" stop-opacity="${dark ? "0.52" : "0.68"}"/>
+          <stop offset="84%" stop-color="${fade}" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <rect width="920" height="180" fill="url(#hsky)"/>
+      <circle cx="660" cy="68" r="78" fill="${sun}" opacity="${dark ? "0.24" : "0.6"}"/>
+      <circle cx="660" cy="68" r="24" fill="${dark ? sun : "#fff7ed"}" opacity="${dark ? "0.62" : "0.92"}"/>
+      <path d="M400 180 L560 54 L668 112 L768 42 L920 120 L920 180 Z" fill="${hills[0]}" opacity="0.62"/>
+      <path d="M320 180 L492 92 L620 142 L738 80 L920 148 L920 180 Z" fill="${hills[1]}" opacity="0.72"/>
+      <path d="M440 180 L590 124 L722 150 L856 112 L920 136 L920 180 Z" fill="${hills[2]}" opacity="0.78"/>
+      <rect width="580" height="180" fill="url(#hfade)"/>
+    `;
+
+    // Breadcrumbs / Title
     els.breadcrumbs.innerHTML = "";
     if (!state.folder) {
-      els.breadcrumbs.appendChild(h("h1", { className: "crumb-heading" }, "All Items"));
-      return;
-    }
-    const homeCrumb = h("button", {
-      type: "button",
-      className: "crumb-btn",
-      title: "Go to All Items",
-      onClick: () => selectFolder(""),
-    }, "All Items");
-    els.breadcrumbs.appendChild(homeCrumb);
-
-    const parts = state.folder.split("/").filter(Boolean);
-    let acc = "";
-    parts.forEach((part, idx) => {
-      acc = acc ? `${acc}/${part}` : part;
-      const target = acc;
-      els.breadcrumbs.appendChild(h("span", { className: "crumb-sep", "aria-hidden": "true" }, "/"));
-      if (idx === parts.length - 1) {
-        els.breadcrumbs.appendChild(h("h1", { className: "crumb-heading" }, part));
-      } else {
-        const crumbBtn = h("button", {
+      els.breadcrumbs.appendChild(h("h1", { className: "hero-title", id: "heroTitle" }, cfg.label));
+    } else {
+      els.breadcrumbs.appendChild(
+        h("button", {
           type: "button",
-          className: "crumb-btn",
-          title: `Go to ${target} (or drop items here to move)`,
-          onClick: () => selectFolder(target),
-        }, part);
-        attachFolderDropHandlers(crumbBtn, target);
-        els.breadcrumbs.appendChild(crumbBtn);
-      }
+          className: "hero-crumb",
+          title: "Back to Home",
+          onClick: () => selectSmart("all"),
+        }, "Home")
+      );
+      const parts = state.folder.split("/").filter(Boolean);
+      let acc = "";
+      parts.forEach((part, idx) => {
+        acc = acc ? `${acc}/${part}` : part;
+        const target = acc;
+        els.breadcrumbs.appendChild(h("span", { className: "hero-crumb-sep", "aria-hidden": "true" }, "/"));
+        if (idx === parts.length - 1) {
+          els.breadcrumbs.appendChild(h("h1", { className: "hero-title", id: "heroTitle" }, part));
+        } else {
+          const crumb = h("button", {
+            type: "button",
+            className: "hero-crumb",
+            title: `Go to ${target} (or drop items here to move)`,
+            onClick: () => selectFolder(target),
+          }, part);
+          attachFolderDropHandlers(crumb, target);
+          els.breadcrumbs.appendChild(crumb);
+        }
+      });
+    }
+
+    // Description row + borderless edit button (NEVER shown for Home / smart views)
+    const canEditDesc = Boolean(state.folder && state.serverOnline);
+    if (state.editingHeroDesc && canEditDesc) {
+      els.heroDesc.hidden = true;
+      els.heroEditBtn.hidden = true;
+      els.heroDescForm.hidden = false;
+    } else {
+      els.heroDescForm.hidden = true;
+      els.heroDesc.hidden = false;
+      els.heroDesc.textContent = cfg.desc;
+      els.heroEditBtn.hidden = !canEditDesc;
+    }
+  }
+
+  function smartIconSvg(kind) {
+    if (kind === "all") return svgIcon(["M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"], 14);
+    if (kind === "highlight") return svgIcon(["M12 2l3.1 6.3 6.9 1-5 4.8 1.2 6.9-6.2-3.3L5.8 21 7 14.1 2 9.3l6.9-1L12 2z"], 14);
+    if (kind === "recent") return svgIcon(["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"], 14);
+    if (kind === "priv-shown") return svgIcon(["M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"], 14);
+    return svgIcon(["M10.7 5.1A10.4 10.4 0 0 1 12 5c6.2 0 10 7 10 7a13 13 0 0 1-1.7 2.7", "M6.6 6.6A13.5 13.5 0 0 0 2 12s3.8 7 10 7a9.7 9.7 0 0 0 5.4-1.6", "M2 2l20 20"], 14);
+  }
+
+  function renderSidebar() {
+    const base = getVisibleItems();
+    const highlightCnt = getHighlightItems(base).length;
+    const recentCnt = Math.min(RECENT_LIMIT, base.length);
+    const hasPrivate = state.items.some((it) => Boolean(it.nsfw));
+
+    els.sbSmart.innerHTML = "";
+    const smartRows = [
+      { id: "all", label: "Home", cnt: base.length },
+      { id: "highlight", label: "Highlight", cnt: highlightCnt },
+      { id: "recent", label: "Recently Added", cnt: recentCnt },
+    ];
+    for (const r of smartRows) {
+      els.sbSmart.appendChild(
+        h("button", {
+          type: "button",
+          className: `sb-row${!state.folder && state.smart === r.id ? " active" : ""}`,
+          onClick: () => selectSmart(r.id),
+        }, [
+          h("span", { className: "sb-ico" }, smartIconSvg(r.id)),
+          h("span", { className: "sb-lbl" }, r.label),
+          h("span", { className: "sb-cnt" }, String(r.cnt)),
+        ])
+      );
+    }
+
+    if (hasPrivate || state.serverOnline) {
+      const privRow = h("button", {
+        type: "button",
+        className: `sb-row${!state.hidePrivate ? " is-private-shown" : ""}${state.authBusy ? " is-authenticating" : ""}`,
+        title: state.hidePrivate
+          ? "Touch ID to reveal private items · drop items here to lock"
+          : "Private items visible — click to hide · drop items here to unlock",
+        onClick: handlePrivateToggle,
+      }, [
+        h("span", { className: "sb-ico" }, smartIconSvg(state.hidePrivate ? "priv-hidden" : "priv-shown")),
+        h("span", { className: "sb-lbl" }, "Private"),
+        h("span", { className: "sb-cnt" }, state.hidePrivate ? "Hidden" : "Shown"),
+      ]);
+      privRow.addEventListener("dragover", (e) => {
+        if (!state.serverOnline) return;
+        if (state.draggingIds.length === 0 && !e.dataTransfer?.types?.includes("application/x-bookmarks-items")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        privRow.classList.add("drop-target");
+      });
+      privRow.addEventListener("dragleave", (e) => {
+        if (e.relatedTarget && privRow.contains(e.relatedTarget)) return;
+        privRow.classList.remove("drop-target");
+      });
+      privRow.addEventListener("drop", async (e) => {
+        if (!state.serverOnline) return;
+        e.preventDefault();
+        privRow.classList.remove("drop-target");
+        const ids = parseDraggedIds(e);
+        state.draggingIds = [];
+        els.statusBar.classList.remove("drag-active");
+        document.body.classList.remove("has-dragging");
+        if (ids.length === 0) return;
+        const makePrivate = state.hidePrivate;
+        const results = await Promise.all(
+          ids.map((id) => api(`/api/items/${encodeURIComponent(id)}`, { method: "PATCH", body: { nsfw: makePrivate } }))
+        );
+        const okCount = results.filter((r) => r.data && r.data.ok).length;
+        clearSelection({ silent: true });
+        if (okCount > 0) {
+          const lbl = makePrivate ? "private" : "non-private";
+          showToast(okCount === 1 ? `Marked item as ${lbl}` : `Marked ${okCount} items as ${lbl}`);
+          await reloadCatalog();
+        } else {
+          showToast("Could not update privacy setting", true);
+        }
+      });
+      els.sbSmart.appendChild(privRow);
+    }
+
+    // Folders list (comfortable spacing + aligned right-edge numbers)
+    const rootBuckets = new Map();
+    for (const it of base) {
+      const root = rootFolderOf(it.folder);
+      if (!root) continue;
+      rootBuckets.set(root, (rootBuckets.get(root) || 0) + 1);
+    }
+    const rootNames = Array.from(rootBuckets.keys()).sort((a, b) => {
+      const oa = FOLDER_ORDER.indexOf(a);
+      const ob = FOLDER_ORDER.indexOf(b);
+      if (oa !== -1 || ob !== -1) return (oa === -1 ? 99 : oa) - (ob === -1 ? 99 : ob);
+      return a.localeCompare(b);
     });
+
+    els.sbFolderCount.textContent = String(rootNames.length);
+    els.sbFolders.innerHTML = "";
+    const activeRoot = rootFolderOf(state.folder);
+
+    for (const root of rootNames) {
+      const st = folderStyleFor(root);
+      const row = h("button", {
+        type: "button",
+        className: `sb-row has-chip${state.folder === root ? " active" : ""}`,
+        title: state.serverOnline ? `${root} (drop items here to move)` : root,
+        onClick: () => (state.folder === root ? selectSmart("all") : selectFolder(root)),
+      }, [
+        h("span", { className: "f-ico", style: `background:${st.bg};color:${st.fg}` }, [
+          svgIcon(["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"], 12.5, "currentColor", 0),
+        ]),
+        h("span", { className: "sb-lbl" }, root),
+        h("span", { className: "sb-cnt" }, String(rootBuckets.get(root))),
+      ]);
+      attachFolderDropHandlers(row, root);
+      els.sbFolders.appendChild(row);
+
+      // Show direct child subfolders indented when viewing this root
+      if (activeRoot === root) {
+        const subMap = new Map();
+        for (const it of base) {
+          if (!it.folder.startsWith(root + "/")) continue;
+          const rest = it.folder.slice(root.length + 1);
+          const childSeg = rest.split("/")[0];
+          const childPath = `${root}/${childSeg}`;
+          subMap.set(childPath, (subMap.get(childPath) || 0) + 1);
+        }
+        const subPaths = Array.from(subMap.keys()).sort();
+        for (const sp of subPaths) {
+          const childName = sp.split("/").pop();
+          const subRow = h("button", {
+            type: "button",
+            className: `sb-row is-child${state.folder === sp ? " active" : ""}`,
+            onClick: () => selectFolder(sp),
+          }, [
+            h("span", { className: "sb-lbl" }, childName),
+            h("span", { className: "sb-cnt" }, String(subMap.get(sp))),
+          ]);
+          attachFolderDropHandlers(subRow, sp);
+          els.sbFolders.appendChild(subRow);
+        }
+      }
+    }
+
+    // Sidebar tags (ghost hashtags with comfortable top/bottom margin + matching item count)
+    const tagPool = getFilteredItems({ ignoreTag: true });
+    const tagCounts = new Map();
+    for (const it of tagPool) {
+      for (const tag of it.tags || []) {
+        tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+      }
+    }
+    const sortedTags = Array.from(tagCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    els.sbTagCount.textContent = String(sortedTags.length);
+    els.sbTags.innerHTML = "";
+    if (sortedTags.length === 0) {
+      els.sbTagsSection.hidden = true;
+    } else {
+      els.sbTagsSection.hidden = false;
+      const limit = 8;
+      const shown = state.tagsExpanded ? sortedTags : sortedTags.slice(0, limit);
+      for (const [tag, cnt] of shown) {
+        els.sbTags.appendChild(
+          h("button", {
+            type: "button",
+            className: `sb-tag${state.tag === tag ? " active" : ""}`,
+            title: `${cnt} matching item${cnt === 1 ? "" : "s"}`,
+            onClick: () => {
+              state.tag = state.tag === tag ? "" : tag;
+              render();
+            },
+          }, [
+            `#${tag}`,
+            h("span", { className: "sb-tag-cnt" }, String(cnt)),
+          ])
+        );
+      }
+      if (sortedTags.length > limit) {
+        els.sbTags.appendChild(
+          h("button", {
+            type: "button",
+            className: "sb-tag-more",
+            onClick: () => {
+              state.tagsExpanded = !state.tagsExpanded;
+              render();
+            },
+          }, state.tagsExpanded ? "less" : `+${sortedTags.length - limit} more`)
+        );
+      }
+    }
   }
 
   function renderSortMenu() {
-    if (!els.sortMenu) return;
     const activeOpt = SORT_OPTIONS.find((o) => o.value === state.sort) || SORT_OPTIONS[0];
+    if (els.sortLbl) els.sortLbl.textContent = activeOpt.label;
     if (els.sortBtn) {
       els.sortBtn.title = `Sort: ${activeOpt.label}`;
       els.sortBtn.setAttribute("aria-label", `Sort entries (current: ${activeOpt.label})`);
@@ -858,9 +1364,7 @@
           },
         }, [
           h("span", {}, opt.label),
-          h("span", { className: "sort-option-check", "aria-hidden": "true" },
-            svgIcon(["M20 6L9 17l-5-5"], 14)
-          ),
+          h("span", { className: "sort-option-check", "aria-hidden": "true" }, svgIcon(["M20 6L9 17l-5-5"], 13)),
         ])
       );
     }
@@ -874,8 +1378,7 @@
 
   function toggleSortMenu() {
     if (!els.sortMenu || !els.sortBtn) return;
-    const willOpen = els.sortMenu.hidden;
-    if (willOpen) {
+    if (els.sortMenu.hidden) {
       renderSortMenu();
       els.sortMenu.hidden = false;
       els.sortBtn.setAttribute("aria-expanded", "true");
@@ -888,27 +1391,37 @@
     const canUndo = Boolean(state.serverOnline && state.undo && state.undo.available);
     const redoInfo = state.undo && state.undo.redo;
     const canRedo = Boolean(state.serverOnline && redoInfo && redoInfo.available);
-    if (els.undoBtn) {
-      els.undoBtn.disabled = !canUndo;
-      els.undoBtn.title = canUndo
-        ? `Undo: ${state.undo.latest?.label || "last change"} (⌘Z)`
-        : "Nothing to undo (⌘Z)";
-    }
-    if (els.redoBtn) {
-      els.redoBtn.disabled = !canRedo;
-      els.redoBtn.title = canRedo
-        ? `Redo: ${redoInfo.latest?.label || "undone change"} (⌘⇧Z)`
-        : "Nothing to redo (⌘⇧Z)";
-    }
+    els.undoBtn.disabled = !canUndo;
+    els.undoBtn.title = canUndo
+      ? `Undo: ${state.undo.latest?.label || "last change"} (⌘Z)`
+      : "Nothing to undo (⌘Z)";
+    els.redoBtn.disabled = !canRedo;
+    els.redoBtn.title = canRedo
+      ? `Redo: ${redoInfo.latest?.label || "undone change"} (⌘⇧Z)`
+      : "Nothing to redo (⌘⇧Z)";
   }
 
-  function renderHeaderAndPills(filtered) {
-    const scopeItems = getScopeItems();
-
+  function renderStatusAndControls(filtered) {
     renderSortMenu();
     syncUndoRedoBtns();
 
-    // Status quick filters (with contextual type-aware verbs & drag-drop target support!)
+    const base = getVisibleItems();
+    const scopePool = getScopeItems();
+    const statNum = els.statNum;
+    const statLbl = els.statLbl;
+    if (filtered.length < scopePool.length || (state.folder || state.smart !== "all")) {
+      statNum.innerHTML = "";
+      statNum.appendChild(document.createTextNode(String(filtered.length)));
+      if (filtered.length < scopePool.length) {
+        statNum.appendChild(h("span", { className: "hero-stat-denom" }, `/${scopePool.length}`));
+      }
+      statLbl.textContent = filtered.length < scopePool.length ? "Items Shown" : (state.folder ? "In Folder" : "In View");
+    } else {
+      statNum.textContent = String(base.length);
+      statLbl.textContent = "Total Items";
+    }
+
+    // Status strip (includes "All" pill + all statuses with contextual verbs)
     const statusPool = getFilteredItems({ ignoreStatus: true });
     const uniformType = inferUniformType(statusPool);
     const statusCounts = {};
@@ -919,12 +1432,28 @@
     }
 
     els.statusBar.innerHTML = "";
+    const allPill = h("button", {
+      type: "button",
+      className: `st-btn${!state.statusFilter ? " active" : ""}`,
+      style: "--c: #e97124",
+      onClick: () => {
+        state.statusFilter = "";
+        render();
+      },
+    }, [
+      h("span", { className: "dot" }),
+      h("span", {}, "All"),
+      h("b", {}, String(statusPool.length)),
+    ]);
+    els.statusBar.appendChild(allPill);
+
     for (const key of STATUS_ORDER) {
       const label = uniformType ? statusLabel(key, uniformType) : CANONICAL_STATUS_LABELS[key];
       const count = statusCounts[key] || 0;
       const pill = h("button", {
         type: "button",
-        className: `status-pill${state.statusFilter === key ? " active" : ""}`,
+        className: `st-btn${state.statusFilter === key ? " active" : ""}`,
+        style: `--c: ${STATUS_HEX[key]}`,
         dataset: { status: key },
         title: state.serverOnline ? `Filter or drop items here to mark as ${label}` : `Filter by ${label}`,
         onClick: () => {
@@ -938,166 +1467,25 @@
           e.dataTransfer.dropEffect = "move";
           pill.classList.add("drop-target");
         },
-        onDragleave: () => {
-          pill.classList.remove("drop-target");
-        },
+        onDragleave: () => pill.classList.remove("drop-target"),
         onDrop: (e) => {
           e.preventDefault();
           pill.classList.remove("drop-target");
           els.statusBar.classList.remove("drag-active");
           document.body.classList.remove("has-dragging");
-          let ids = [];
-          try {
-            const raw = e.dataTransfer?.getData("application/x-bookmarks-items");
-            if (raw) ids = JSON.parse(raw);
-          } catch {
-            // ignore
-          }
-          if (!Array.isArray(ids) || ids.length === 0) ids = [...state.draggingIds];
+          const ids = parseDraggedIds(e);
           state.draggingIds = [];
           bulkSetStatus(ids, key, label);
         },
       }, [
-        h("span", { className: "dot", style: `background: ${STATUS_COLORS[key]}` }),
+        h("span", { className: "dot" }),
         h("span", {}, label),
-        h("strong", {}, String(count)),
+        h("b", {}, String(count)),
       ]);
       els.statusBar.appendChild(pill);
     }
 
-    if (els.shutdownBtn) {
-      els.shutdownBtn.hidden = !state.serverOnline;
-    }
-    if (els.trashFab) {
-      els.trashFab.hidden = !state.serverOnline;
-      const selCountNow = state.selectedIds.size;
-      els.trashFab.classList.toggle("has-selection", selCountNow > 0);
-      els.trashFab.title = selCountNow > 0
-        ? `Delete ${selCountNow} selected item(s) (⌘⌫ / ⌥⌫)`
-        : "Drag items here or select items to delete (⌘⌫ / ⌥⌫)";
-      if (els.trashFabCount) {
-        els.trashFabCount.hidden = selCountNow === 0;
-        els.trashFabCount.textContent = String(selCountNow);
-      }
-    }
-
-    // Type pills
-    els.countsBar.innerHTML = "";
-    els.countsBar.appendChild(
-      h("button", {
-        type: "button",
-        className: `count-pill clickable${!state.typeFilter ? " active" : ""}`,
-        onClick: () => {
-          state.typeFilter = "";
-          render();
-        },
-      }, [h("strong", {}, String(scopeItems.length)), " total"])
-    );
-
-    const typeCounts = new Map();
-    for (const it of scopeItems) {
-      typeCounts.set(it.type, (typeCounts.get(it.type) || 0) + 1);
-    }
-    for (const [typeKey, count] of Array.from(typeCounts.entries()).sort((a, b) => b[1] - a[1])) {
-      const meta = TYPE_META[typeKey] || { label: typeKey, plural: `${typeKey}s`, color: "#94a3b8" };
-      const pill = h("button", {
-        type: "button",
-        className: `count-pill clickable${state.typeFilter === typeKey ? " active" : ""}`,
-        onClick: () => {
-          state.typeFilter = state.typeFilter === typeKey ? "" : typeKey;
-          if (state.tag) {
-            const nextPool = state.typeFilter ? getScopeItems().filter((it) => it.type === state.typeFilter) : getScopeItems();
-            const hasTag = nextPool.some((it) => (it.tags || []).some((t) => t.toLowerCase() === state.tag.toLowerCase()));
-            if (!hasTag) state.tag = "";
-          }
-          render();
-        },
-      }, [
-        h("span", { className: "dot", style: `background: ${meta.color}` }),
-        h("strong", {}, String(count)),
-        ` ${count === 1 ? meta.label : meta.plural}`,
-      ]);
-      pill.addEventListener("dragover", (e) => {
-        if (!state.serverOnline) return;
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-        pill.classList.add("drop-target");
-      });
-      pill.addEventListener("dragleave", (e) => {
-        if (e.relatedTarget && pill.contains(e.relatedTarget)) return;
-        pill.classList.remove("drop-target");
-      });
-      pill.addEventListener("drop", async (e) => {
-        if (!state.serverOnline) return;
-        e.preventDefault();
-        pill.classList.remove("drop-target");
-        const ids = parseDraggedIds(e);
-        state.draggingIds = [];
-        els.statusBar.classList.remove("drag-active");
-        if (ids.length === 0) return;
-        const results = await Promise.all(
-          ids.map((id) => api(`/api/items/${encodeURIComponent(id)}`, { method: "PATCH", body: { type: typeKey } }))
-        );
-        const okCount = results.filter((r) => r.data && r.data.ok).length;
-        clearSelection({ silent: true });
-        if (okCount > 0) {
-          showToast(
-            okCount === 1
-              ? `Changed category to ${meta.label}`
-              : `Changed ${okCount} items to ${meta.plural}`
-          );
-          await reloadCatalog();
-        } else {
-          showToast("Could not change category", true);
-        }
-      });
-      els.countsBar.appendChild(pill);
-    }
-
-    // Collapsible hashtags (filtered by selected type)
-    const tagPool = state.typeFilter ? scopeItems.filter((it) => it.type === state.typeFilter) : scopeItems;
-    const tagCounts = new Map();
-    for (const it of tagPool) {
-      for (const tag of it.tags || []) {
-        tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
-      }
-    }
-    const sortedTags = Array.from(tagCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    const visibleLimit = 7;
-    const shownTags = state.tagsExpanded ? sortedTags : sortedTags.slice(0, visibleLimit);
-
-    els.tagsBar.innerHTML = "";
-    if (sortedTags.length > 0) {
-      els.tagsBar.hidden = false;
-      for (const [tag, count] of shownTags) {
-        els.tagsBar.appendChild(
-          h("button", {
-            type: "button",
-            className: `tag-chip${state.tag === tag ? " active" : ""}`,
-            onClick: () => {
-              state.tag = state.tag === tag ? "" : tag;
-              render();
-            },
-          }, `#${tag} ${count}`)
-        );
-      }
-      if (sortedTags.length > visibleLimit) {
-        els.tagsBar.appendChild(
-          h("button", {
-            type: "button",
-            className: "tag-toggle",
-            onClick: () => {
-              state.tagsExpanded = !state.tagsExpanded;
-              render();
-            },
-          }, state.tagsExpanded ? "Show less" : `+${sortedTags.length - visibleLimit} more`)
-        );
-      }
-    } else {
-      els.tagsBar.hidden = true;
-    }
-
-    // Active filter & selection chips
+    // Active filter / multi-select chips
     els.activeFilters.innerHTML = "";
     const selCount = state.selectedIds.size;
     if (hasActiveFilter() || selCount > 0) {
@@ -1106,30 +1494,21 @@
         els.activeFilters.appendChild(
           h("span", { className: "selection-pill" }, [
             h("strong", {}, `${selCount} selected`),
-            " · drag onto a folder or status",
+            " · drag onto a folder, status, or trash",
             h("button", {
               className: "selection-clear-x",
               type: "button",
               title: "Clear selection",
               "aria-label": "Clear selection",
               onClick: () => clearSelection(),
-            }, svgIcon(["M18 6L6 18M6 6l12 12"], 13)),
+            }, svgIcon(["M18 6L6 18M6 6l12 12"], 12)),
           ])
         );
-      }
-      if (hasActiveFilter()) {
-        els.activeFilters.appendChild(h("span", {}, `${filtered.length} matching ·`));
       }
       if (state.statusFilter) {
         const sLabel = uniformType ? statusLabel(state.statusFilter, uniformType) : CANONICAL_STATUS_LABELS[state.statusFilter];
         els.activeFilters.appendChild(
           h("button", { className: "clear-btn", type: "button", onClick: () => { state.statusFilter = ""; render(); } }, `${sLabel} ×`)
-        );
-      }
-      if (state.typeFilter) {
-        const meta = TYPE_META[state.typeFilter] || { label: state.typeFilter };
-        els.activeFilters.appendChild(
-          h("button", { className: "clear-btn", type: "button", onClick: () => { state.typeFilter = ""; render(); } }, `${meta.label} ×`)
         );
       }
       if (state.tag) {
@@ -1149,121 +1528,36 @@
             type: "button",
             onClick: () => {
               state.statusFilter = "";
-              state.typeFilter = "";
               state.tag = "";
               state.query = "";
               els.searchInput.value = "";
               render();
             },
-          }, "Clear")
+          }, "Clear all")
         );
       }
     } else {
       els.activeFilters.hidden = true;
     }
 
-    const visibleItems = getVisibleItems();
-    const folderCount = new Set(visibleItems.map((it) => it.folder)).size;
-    els.footerStats.textContent = `${visibleItems.length} bookmark${visibleItems.length === 1 ? "" : "s"} · ${folderCount} folder${folderCount === 1 ? "" : "s"}`;
-    els.footerMode.textContent = state.serverOnline
-      ? "Local CRUD"
-      : "Offline read-only fallback (run main.py for edits)";
-
+    // Power / Trash / Add / Zoom states
+    els.shutdownBtn.hidden = !state.serverOnline;
     els.addBtn.disabled = !state.serverOnline;
+    els.trashFab.hidden = !state.serverOnline;
+    els.trashFab.classList.toggle("has-selection", selCount > 0);
+    els.trashFab.title = selCount > 0
+      ? `Delete ${selCount} selected item(s) (⌘⌫ / ⌥⌫)`
+      : "Drag items here or select items to delete (⌘⌫ / ⌥⌫)";
+    els.trashFabCount.hidden = selCount === 0;
+    els.trashFabCount.textContent = String(selCount);
+    els.zoomControl.classList.toggle("is-disabled", state.view === "list");
 
-    const hasPrivate = state.items.some((it) => Boolean(it.nsfw));
-    els.blurToggle.hidden = !hasPrivate;
-    els.blurToggle.classList.toggle("is-private-hidden", state.hidePrivate);
-    els.blurToggle.classList.toggle("is-private-shown", !state.hidePrivate);
-    els.blurToggle.classList.toggle("is-authenticating", state.authBusy);
-    els.blurToggle.title = state.hidePrivate
-      ? "Private items hidden — click to authenticate and show"
-      : "Private items visible — click to hide";
-    els.blurToggle.setAttribute(
-      "aria-label",
-      state.hidePrivate ? "Show private items" : "Hide private items"
-    );
-
-    if (els.zoomControl) els.zoomControl.hidden = state.view === "list";
+    const folderCount = new Set(base.map((it) => it.folder)).size;
+    els.footerStats.textContent = `${base.length} bookmark${base.length === 1 ? "" : "s"} · ${folderCount} folder${folderCount === 1 ? "" : "s"}`;
+    els.footerMode.textContent = state.serverOnline ? "Local catalog" : "Offline read-only fallback (run main.py for edits)";
   }
 
-  function isSquareLogoCard(item) {
-    return item.aspect === "square" || item.domain === "apps.apple.com";
-  }
-
-  function isLandscapeCard(item) {
-    if (isSquareLogoCard(item)) return false;
-    return item.thumbnail_kind === "diagram" || item.aspect === "landscape";
-  }
-
-  function mediaAspectClass(item) {
-    if (isSquareLogoCard(item)) return "ratio-square";
-    if (item.thumbnail_kind === "diagram") return "ratio-landscape";
-    if (item.aspect === "landscape") {
-      return item.thumbnail_source === "youtube" || item.thumbnail_source === "vimeo"
-        ? "ratio-video"
-        : "ratio-landscape";
-    }
-    return "ratio-portrait";
-  }
-
-  function gridClassForItems(items) {
-    if (items.length > 0 && items.every((it) => mediaAspectClass(it) === "ratio-portrait")) {
-      return "grid-all-portrait";
-    }
-    return "grid-normalized";
-  }
-
-  let zoomPersistTimer = null;
-
-  function applyCardZoom(rawZoom, { persist = true, debouncePersist = false } = {}) {
-    const num = Number(rawZoom);
-    const clamped = Number.isFinite(num) ? Math.min(1.8, Math.max(0.6, Math.round(num * 100) / 100)) : 1.2;
-    state.cardZoom = clamped;
-    document.documentElement.style.setProperty("--card-zoom", String(clamped));
-    if (els.zoomSlider) els.zoomSlider.value = String(clamped);
-    if (els.zoomResetBtn) els.zoomResetBtn.textContent = `${Math.round(clamped * 100)}%`;
-    if (persist) {
-      const save = () => {
-        try {
-          localStorage.setItem("bookmarks-card-zoom", String(clamped));
-        } catch {
-          // ignore
-        }
-      };
-      if (debouncePersist) {
-        clearTimeout(zoomPersistTimer);
-        zoomPersistTimer = setTimeout(save, 150);
-      } else {
-        save();
-      }
-    }
-  }
-
-  function createFolderTile(folder) {
-    const color = folderColor(folder.fullPath);
-    const tile = h("button", {
-      type: "button",
-      className: "folder-tile",
-      onClick: () => selectFolder(folder.fullPath),
-      title: state.serverOnline ? `${folder.fullPath} (drop items here to move)` : folder.fullPath,
-    }, [
-      h("span", { className: "folder-icon-wrap", style: `color: ${color}` }, [
-        svgIcon(["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"], 18, "currentColor"),
-      ]),
-      h("span", { className: "folder-text" }, [
-        h("span", { className: "folder-name" }, folder.label),
-        folder.subtitle ? h("span", { className: "folder-sub" }, folder.subtitle) : null,
-      ]),
-      h("span", { className: "folder-count" }, String(folder.count)),
-    ]);
-    attachFolderDropHandlers(tile, folder.fullPath);
-    return tile;
-  }
-
-  function isArticleSnapshot(item) {
-    return item.thumbnail_source === "screenshot" || item.type === "story";
-  }
+  // ---- Card & View Rendering ----
 
   function createSafariChrome(item, { compact = false } = {}) {
     const label = item.domain || "";
@@ -1277,32 +1571,189 @@
     ]);
   }
 
-  function createCard(item, { allowSpan = false } = {}) {
-    const typeMeta = TYPE_META[item.type] || { label: item.type, color: "#94a3b8" };
+  function isArticleSnapshot(item) {
+    return item.thumbnail_source === "screenshot" || item.type === "story";
+  }
+
+  function isWideCard(item) {
+    const thumb = safeThumbPath(item.thumbnail);
+    if (!thumb) return false;
+    return item.aspect === "landscape" || item.thumbnail_kind === "splash" || item.thumbnail_kind === "diagram";
+  }
+
+  function buildCardLinkChips(item, { maxCustom = 4 } = {}) {
+    const wrap = h("div", { className: "i-links" });
+    const primaryUrl = safeHttpUrl(item.url);
+    if (primaryUrl) {
+      const pLbl = item.url_label || deriveLinkLabel(primaryUrl);
+      wrap.appendChild(
+        h("span", { className: "i-chip is-primary", title: primaryUrl }, [
+          h("a", itemLinkProps(item, primaryUrl), [pLbl, " ↗"]),
+        ])
+      );
+    }
+    const links = Array.isArray(item.links) ? item.links : [];
+    for (const lnk of links.slice(0, maxCustom)) {
+      const href = safeHttpUrl(lnk.url);
+      if (!href) continue;
+      const lbl = lnk.label || deriveLinkLabel(href);
+      const kind = lnk.kind && lnk.kind !== "link" ? lnk.kind : "";
+      wrap.appendChild(
+        h("span", { className: "i-chip", title: href }, [
+          h("a", itemLinkProps(item, href), [
+            kind ? h("span", { className: "i-chip-kind" }, kind) : null,
+            lbl,
+            " ↗",
+          ]),
+          state.serverOnline
+            ? h("button", {
+                type: "button",
+                className: "i-chip-del",
+                title: `Remove ${lbl} link`,
+                "aria-label": `Remove ${lbl} link`,
+                onClick: async (e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/links/${encodeURIComponent(href)}`, {
+                    method: "DELETE",
+                  });
+                  if (data.ok) {
+                    showToast(`Removed ${lbl} link`);
+                    await reloadCatalog();
+                  } else {
+                    showToast(data.error || "Could not remove link", true);
+                  }
+                },
+              }, "×")
+            : null,
+        ])
+      );
+    }
+    return wrap;
+  }
+
+  function buildProgressBar(prog) {
+    return h("div", { className: "i-prog" }, [
+      h("span", { className: "i-prog-lbl", title: prog.label }, prog.label),
+      prog.hasTotal
+        ? h("div", { className: "i-prog-track" }, [
+            h("div", { className: "i-prog-fill", style: `width: ${prog.pct.toFixed(1)}%` }),
+          ])
+        : null,
+    ]);
+  }
+
+  function createCard(item) {
+    const typeMeta = TYPE_META[item.type] || { label: item.type, color: "#64748b" };
     const canonStatus = normalizeStatusKey(item.status);
-    const stLabel = statusLabel(canonStatus, item.type, item.folder);
+    const stLabel = statusLabel(canonStatus, item.type);
     const stDate = formatDate(latestStatusDate(item), true);
     const isDiagram = item.thumbnail_kind === "diagram";
     const isBrowserFrame = isArticleSnapshot(item);
-    const isSelected = state.selectedIds.has(item.id);
-    const wide = isLandscapeCard(item);
+    const wide = isWideCard(item);
     const thumb = safeThumbPath(item.thumbnail, item.updated_at);
+    const isSelected = state.selectedIds.has(item.id);
+    const showProgress = canonStatus === "in-progress" ? getProgressDisplay(item) : null;
 
-    const subText = isDiagram
-      ? `${typeMeta.label}`
-      : [typeMeta.label, item.year ? String(item.year) : "", item.thumbnail_source === "youtube" ? (item.meta || "YouTube") : ""]
-          .filter(Boolean)
-          .join(" · ");
+    const metaBits = [
+      item.year ? String(item.year) : "",
+    ].filter(Boolean);
+    const metaRight = item.meta || (item.domain && item.domain !== "wikipedia.org" ? item.domain : "");
 
-    const aspectCls = mediaAspectClass(item);
-    return h("button", {
-      type: "button",
-      className: `card ${aspectCls}${isSelected ? " is-selected" : ""}`,
+    const mediaChildren = [];
+    if (thumb) {
+      if (isBrowserFrame && wide) mediaChildren.push(createSafariChrome(item, { compact: true }));
+      mediaChildren.push(h("img", { src: thumb, alt: item.title, loading: "lazy", decoding: "async", draggable: "false" }));
+    } else {
+      const glyph = (item.title || "?").trim().charAt(0).toUpperCase();
+      mediaChildren.push(
+        h("div", { className: "i-media-empty", style: `--c: ${typeMeta.color}` }, [
+          h("span", { className: "i-media-empty-glyph" }, glyph),
+          h("span", { className: "i-media-empty-lbl" }, typeMeta.label),
+        ])
+      );
+    }
+    if (state.serverOnline) {
+      mediaChildren.push(
+        h("span", {
+          className: `select-check${isSelected ? " checked" : ""}`,
+          role: "checkbox",
+          "aria-checked": isSelected ? "true" : "false",
+          "aria-label": `Select ${item.title}`,
+          title: isSelected ? "Deselect" : "Select (⌘+Click or drag)",
+          onClick: (e) => {
+            e.stopPropagation();
+            toggleItemSelection(item.id, { range: e.shiftKey });
+          },
+        }, isSelected ? svgIcon(["M5 13l4 4L19 7"], 11) : null)
+      );
+    }
+
+    const mediaEl = h("div", {
+      className: `i-media${isDiagram ? " is-diagram" : ""}${isBrowserFrame && wide ? " has-browser-frame" : ""}`,
+    }, mediaChildren);
+
+    const metaLineEl = h("div", { className: "i-meta-line" }, [
+      metaBits.length > 0 ? h("span", {}, metaBits.join(" · ")) : null,
+      item.rating !== null && item.rating !== undefined
+        ? h("span", { className: "i-rating-inline" }, [
+            h("span", { className: "star" }, "★"),
+            ` ${Number(item.rating).toFixed(1)} / 10`,
+          ])
+        : null,
+      metaRight ? h("span", { className: "i-meta-text" }, metaRight) : null,
+    ]);
+
+    const pillsRow = h("div", { className: "i-pills-row" }, [
+      h("span", { className: "i-type-pill", style: `--c: ${typeMeta.color}` }, [
+        h("span", { className: "dot" }),
+        typeMeta.label,
+      ]),
+      h("span", { className: `status-badge st-${canonStatus}` }, stLabel),
+      stDate ? h("span", { className: "i-date" }, stDate) : null,
+    ]);
+
+    const linksEl = buildCardLinkChips(item, { maxCustom: wide ? 3 : 4 });
+    const descEl = item.summary ? h("p", { className: "i-desc" }, item.summary) : null;
+
+    let infoEl;
+    if (wide) {
+      infoEl = h("div", { className: "i-info" }, [
+        h("h3", { className: "i-title", title: item.title }, item.title),
+        h("div", { className: "i-wide-meta-row" }, [metaLineEl, pillsRow]),
+        descEl,
+        h("div", { className: "i-foot" }, [
+          linksEl,
+          showProgress ? buildProgressBar(showProgress) : null,
+        ]),
+      ]);
+    } else {
+      infoEl = h("div", { className: "i-info" }, [
+        h("h3", { className: "i-title", title: item.title }, item.title),
+        metaLineEl,
+        descEl,
+        pillsRow,
+        showProgress ? buildProgressBar(showProgress) : null,
+        h("div", { className: "i-foot" }, [linksEl]),
+      ]);
+    }
+
+    const card = h("article", {
+      className: `i-card ${wide ? "i-card--wide" : "i-card--split"}${isSelected ? " is-selected" : ""}${showProgress ? " has-progress" : ""}`,
+      role: "button",
+      tabindex: "0",
       draggable: state.serverOnline ? "true" : "false",
       dataset: { itemId: item.id },
       onDragstart: (e) => onItemDragStart(e, item.id),
       onDragend: onItemDragEnd,
+      onKeydown: (e) => {
+        if (e.target === card && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          openModal(item.id);
+        }
+      },
       onClick: (e) => {
+        if (e.target.closest("a, .i-chip-del, .select-check")) return;
         if (e.metaKey || e.ctrlKey) {
           e.preventDefault();
           toggleItemSelection(item.id);
@@ -1315,56 +1766,44 @@
         }
         openModal(item.id);
       },
+    }, [mediaEl, infoEl]);
+    return card;
+  }
+
+  function createFolderTile(folder) {
+    const st = folderStyleFor(folder.fullPath);
+    const tile = h("button", {
+      type: "button",
+      className: "f-card",
+      title: state.serverOnline ? `${folder.fullPath} (drop items here to move)` : folder.fullPath,
+      onClick: () => selectFolder(folder.fullPath),
     }, [
-      h("div", { className: `card-media ${aspectCls}${isDiagram ? " is-diagram" : ""}${isBrowserFrame ? " has-browser-frame" : ""}` }, [
-        isBrowserFrame ? createSafariChrome(item, { compact: true }) : null,
-        thumb ? h("img", { src: thumb, alt: item.title, loading: "lazy", decoding: "async", draggable: "false" }) : null,
-        state.serverOnline
-          ? h("span", {
-              className: `select-check${isSelected ? " checked" : ""}`,
-              role: "checkbox",
-              "aria-checked": isSelected ? "true" : "false",
-              "aria-label": `Select ${item.title}`,
-              title: isSelected ? "Deselect" : "Select (⌘+Click or drag to status)",
-              onClick: (e) => {
-                e.stopPropagation();
-                toggleItemSelection(item.id, { range: e.shiftKey });
-              },
-            }, isSelected ? svgIcon(["M5 13l4 4L19 7"], 12) : null)
-          : null,
-        item.rating !== null && item.rating !== undefined && !isDiagram
-          ? h("span", { className: "card-rating" }, `★ ${Number(item.rating).toFixed(1)}`)
-          : null,
+      h("span", { className: "f-card-ico", style: `background:${st.bg};color:${st.fg}` }, [
+        svgIcon(["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"], 15.5, "currentColor", 0),
       ]),
-      h("div", { className: "card-caption" }, [
-        h("h3", { className: "card-title" }, item.title),
-        h("div", { className: "card-sub" }, [
-          h("span", { className: "dot", style: `background: ${typeMeta.color}; width: 6px; height: 6px;` }),
-          h("span", {}, subText),
-        ]),
-        h("div", { className: "card-status-row" }, [
-          h("span", { className: `status-badge st-${canonStatus}` }, stLabel),
-          stDate ? h("span", { className: "card-status-date" }, stDate) : null,
-        ]),
-      ]),
+      h("span", { className: "f-card-name" }, folder.label),
+      h("span", { className: "f-card-cnt" }, String(folder.count)),
+      h("span", { className: "f-card-chev", "aria-hidden": "true" }, "›"),
     ]);
+    attachFolderDropHandlers(tile, folder.fullPath);
+    return tile;
   }
 
   function createListView(items) {
-    const table = h("div", { className: "list-table" });
+    const wrap = h("div", { className: "list-wrap" });
     for (const item of items) {
-      const typeMeta = TYPE_META[item.type] || { color: "#94a3b8" };
+      const typeMeta = TYPE_META[item.type] || { label: item.type, color: "#64748b" };
       const canonStatus = normalizeStatusKey(item.status);
-      const stLabel = statusLabel(canonStatus, item.type, item.folder);
-      const stDate = formatDate(latestStatusDate(item), true);
+      const stLabel = statusLabel(canonStatus, item.type);
       const thumb = safeThumbPath(item.thumbnail, item.updated_at);
       const isDiagram = item.thumbnail_kind === "diagram";
       const isSelected = state.selectedIds.has(item.id);
+      const prog = canonStatus === "in-progress" ? getProgressDisplay(item) : null;
 
-      table.appendChild(
+      wrap.appendChild(
         h("button", {
           type: "button",
-          className: `list-row${isSelected ? " is-selected" : ""}`,
+          className: `l-row${isSelected ? " is-selected" : ""}`,
           draggable: state.serverOnline ? "true" : "false",
           dataset: { itemId: item.id },
           onDragstart: (e) => onItemDragStart(e, item.id),
@@ -1383,11 +1822,11 @@
             openModal(item.id);
           },
         }, [
-          h("div", { className: `list-thumb${isDiagram ? " is-diagram" : ""}` }, [
+          h("div", { className: `l-thumb${isDiagram ? " is-diagram" : ""}` }, [
             thumb ? h("img", { src: thumb, alt: item.title, loading: "lazy", draggable: "false" }) : null,
             state.serverOnline
               ? h("span", {
-                  className: `select-check list-select-check${isSelected ? " checked" : ""}`,
+                  className: `select-check l-select-check${isSelected ? " checked" : ""}`,
                   role: "checkbox",
                   "aria-checked": isSelected ? "true" : "false",
                   "aria-label": `Select ${item.title}`,
@@ -1395,24 +1834,30 @@
                     e.stopPropagation();
                     toggleItemSelection(item.id, { range: e.shiftKey });
                   },
-                }, isSelected ? svgIcon(["M5 13l4 4L19 7"], 11) : null)
+                }, isSelected ? svgIcon(["M5 13l4 4L19 7"], 10) : null)
               : null,
           ]),
-          h("div", { className: "list-title-col" }, [
-            h("span", { className: "list-title" }, [
+          h("div", { className: "l-title-col" }, [
+            h("span", { className: "l-title" }, [
               h("span", { className: "dot", style: `background: ${typeMeta.color}; width: 6px; height: 6px;` }),
               item.title,
+              prog ? h("span", { className: "l-prog-chip" }, prog.label) : null,
             ]),
-            h("span", { className: "list-sub" }, item.meta || item.domain || item.summary || ""),
+            h("span", { className: "l-sub" }, [item.year || "", item.meta || item.domain || item.summary || ""].filter(Boolean).join(" · ")),
           ]),
-          h("span", { className: `status-badge st-${canonStatus}` }, stDate ? `${stLabel} · ${stDate}` : stLabel),
-          h("span", { className: "list-folder" }, item.folder),
-          h("span", { className: "list-year" }, item.year ? String(item.year) : "—"),
-          h("span", { className: "list-rating" }, item.rating != null ? `★ ${Number(item.rating).toFixed(1)}` : "—"),
+          h("span", { className: `status-badge st-${canonStatus}` }, stLabel),
+          h("span", { className: "l-folder" }, item.folder),
+          h("span", { className: "l-rating" }, item.rating !== null && item.rating !== undefined ? `★ ${Number(item.rating).toFixed(1)}` : "—"),
         ])
       );
     }
-    return table;
+    return wrap;
+  }
+
+  function renderGrid(items) {
+    const grid = h("div", { className: "cards-grid" });
+    for (const it of items) grid.appendChild(createCard(it));
+    return grid;
   }
 
   function buildBookmarksGroups(items) {
@@ -1441,45 +1886,32 @@
     return order.map((k) => groups.get(k));
   }
 
-  function renderGrid(items) {
-    const cls = gridClassForItems(items);
-    const grid = h("div", { className: cls });
-    for (const it of items) grid.appendChild(createCard(it));
-    return grid;
-  }
-
   function renderDriveView(filtered) {
     const container = els.catalogContainer;
-    if (hasActiveFilter()) {
-      container.appendChild(renderGrid(filtered));
-      return;
-    }
-
-    const visibleItems = getVisibleItems();
-    const childFolders = getDriveFolders(visibleItems, state.folder);
-    const directFiles = sortItems(visibleItems.filter((it) => it.folder === state.folder));
+    // Keep folder view structure even when Status / tag / query filters are active!
+    const childFolders = getDriveFolders(filtered, state.folder);
+    const directFiles = filtered.filter((it) => it.folder === state.folder);
 
     if (childFolders.length > 0) {
-      const fSection = h("section", { className: "section-block" });
-      fSection.appendChild(
-        h("div", { className: "section-header" }, [
-          h("span", { className: "section-title" }, "Folders"),
-          h("span", { className: "section-meta" }, `${childFolders.length}`),
-        ])
-      );
-      const fGrid = h("div", { className: "folders-grid" });
-      for (const folder of childFolders) fGrid.appendChild(createFolderTile(folder));
-      fSection.appendChild(fGrid);
+      const fSection = h("section", { className: "sec-block" }, [
+        h("div", { className: "sec-head" }, [
+          h("span", { className: "sec-title" }, "Folders"),
+          h("span", { className: "sec-cnt" }, String(childFolders.length)),
+        ]),
+      ]);
+      const fFlow = h("div", { className: "f-flow" });
+      for (const f of childFolders) fFlow.appendChild(createFolderTile(f));
+      fSection.appendChild(fFlow);
       container.appendChild(fSection);
     }
 
     if (directFiles.length > 0) {
-      const section = h("section", { className: "section-block" });
+      const section = h("section", { className: "sec-block" });
       if (childFolders.length > 0) {
         section.appendChild(
-          h("div", { className: "section-header" }, [
-            h("span", { className: "section-title" }, "Items"),
-            h("span", { className: "section-meta" }, `${directFiles.length}`),
+          h("div", { className: "sec-head" }, [
+            h("span", { className: "sec-title" }, "Items"),
+            h("span", { className: "sec-cnt" }, String(directFiles.length)),
           ])
         );
       }
@@ -1489,22 +1921,24 @@
       return;
     }
 
-    const recentItems = (state.folder === "" ? sortByRecent(filtered) : filtered).slice(0, 8);
-    if (recentItems.length > 0) {
-      const rSection = h("section", { className: "section-block" });
-      rSection.appendChild(
-        h("div", { className: "section-header" }, [
-          h("span", { className: "section-title" }, state.folder === "" ? "Recent items" : "Items inside"),
-          h("button", {
-            type: "button",
-            className: "section-link-btn",
-            onClick: () => setView("shelves"),
-          }, `View all ${filtered.length} expanded →`),
-        ])
-      );
-      rSection.appendChild(renderGrid(recentItems));
+    if (filtered.length > 0) {
+      const showRecentHead = !hasActiveFilter() && !state.folder && state.smart === "all";
+      const shownItems = showRecentHead ? filtered.slice(0, 12) : filtered;
+      const rSection = h("section", { className: "sec-block" }, [
+        h("div", { className: "sec-head" }, [
+          h("span", { className: "sec-title" }, showRecentHead ? "Recent items" : (state.folder ? "Matching items inside" : "Items")),
+          showRecentHead && filtered.length > shownItems.length
+            ? h("button", {
+                type: "button",
+                className: "sec-link",
+                onClick: () => setView("shelves"),
+              }, `View all ${filtered.length} expanded →`)
+            : h("span", { className: "sec-cnt" }, String(shownItems.length)),
+        ]),
+      ]);
+      rSection.appendChild(renderGrid(shownItems));
       container.appendChild(rSection);
-      state.currentFiltered = recentItems;
+      state.currentFiltered = shownItems;
     }
   }
 
@@ -1518,17 +1952,16 @@
       container.appendChild(
         h("div", { className: "empty-state" }, [
           h("h3", {}, "Nothing saved yet"),
-          h("p", {}, "Click + Add or type a request in the Ask Bookmarks bar below."),
+          h("p", {}, "Click + Add to save your first bookmark."),
         ])
       );
       return;
     }
-
     if (filtered.length === 0) {
       container.appendChild(
         h("div", { className: "empty-state" }, [
-          h("h3", {}, "No matches"),
-          h("p", {}, "Try clearing the search query or selecting a different folder, status, type, or hashtag."),
+          h("h3", {}, "No matching items"),
+          h("p", {}, "Try clearing a status, tag, or search filter."),
         ])
       );
       return;
@@ -1552,22 +1985,21 @@
       container.appendChild(renderGrid(filtered));
       return;
     }
-    for (const bookmarks of shelves) {
-      const section = h("section", { className: "section-block" });
-      section.appendChild(
-        h("div", { className: "section-header" }, [
+    for (const grp of shelves) {
+      const section = h("section", { className: "sec-block" }, [
+        h("div", { className: "sec-head" }, [
           h("button", {
             type: "button",
-            className: "section-title-btn",
-            onClick: () => selectFolder(bookmarks.targetFolder),
+            className: "sec-title clickable",
+            onClick: () => selectFolder(grp.targetFolder),
           }, [
-            h("span", { className: "dot", style: `background: ${folderColor(bookmarks.targetFolder)}; width: 8px; height: 8px;` }),
-            bookmarks.label,
+            h("span", { className: "dot", style: `background: ${folderColor(grp.targetFolder)}; width: 8px; height: 8px;` }),
+            grp.label,
           ]),
-          h("span", { className: "section-meta" }, `${bookmarks.items.length}`),
-        ])
-      );
-      section.appendChild(renderGrid(bookmarks.items));
+          h("span", { className: "sec-cnt" }, String(grp.items.length)),
+        ]),
+        renderGrid(grp.items),
+      ]);
       container.appendChild(section);
     }
   }
@@ -1578,11 +2010,36 @@
       if (!validIds.has(id)) state.selectedIds.delete(id);
     }
     document.body.classList.toggle("has-selection", state.selectedIds.size > 0);
-    renderBreadcrumbs();
+    document.querySelectorAll("#viewSeg .hv-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.view === state.view);
+    });
+    renderSidebar();
+    drawHero();
     const filtered = getFilteredItems();
-    state.allMatching = filtered;
-    renderHeaderAndPills(filtered);
+    renderStatusAndControls(filtered);
     renderCatalog(filtered);
+    requestAnimationFrame(() => evaluateSlimHero());
+  }
+
+  function applyCardZoom(rawZoom, { persist = true, debouncePersist = false } = {}) {
+    const num = Number(rawZoom);
+    const clamped = Number.isFinite(num) ? Math.min(2.0, Math.max(0.4, Math.round(num * 100) / 100)) : 1;
+    state.cardZoom = clamped;
+    document.documentElement.style.setProperty("--card-zoom", String(clamped));
+    if (els.zoomResetBtn) els.zoomResetBtn.textContent = `${Math.round(clamped * 100)}%`;
+    if (els.zoomOutBtn) els.zoomOutBtn.disabled = clamped <= 0.4;
+    if (els.zoomInBtn) els.zoomInBtn.disabled = clamped >= 2.0;
+    if (persist) {
+      const save = () => {
+        try { localStorage.setItem("bookmarks-card-zoom-v2", String(clamped)); } catch {}
+      };
+      if (debouncePersist) {
+        clearTimeout(applyCardZoom._t);
+        applyCardZoom._t = setTimeout(save, 150);
+      } else {
+        save();
+      }
+    }
   }
 
   async function reloadCatalog({ keepModalOpen = true } = {}) {
@@ -1592,35 +2049,32 @@
       if (status === 200 && Array.isArray(data.items)) {
         state.serverOnline = true;
         state.items = data.items;
+        if (data.folder_meta && typeof data.folder_meta === "object") state.folderMeta = data.folder_meta;
         if (data.undo) state.undo = data.undo;
         if (Array.isArray(data.browsers)) state.browsers = data.browsers;
         render();
         if (state.modalItemId) {
           const item = state.items.find((it) => it.id === state.modalItemId);
-          if (item && keepModalOpen) {
-            renderModal(item);
-          } else {
-            closeModal();
-          }
+          if (item && keepModalOpen) renderModal(item);
+          else closeModal();
         }
         return;
       }
-    } catch {
-      // Fallback below
-    }
+    } catch {}
     try {
       const res = await fetch("data/entries.json", { cache: "no-store" });
       if (res.ok) {
         const json = await res.json();
         if (Array.isArray(json.items)) {
           state.items = json.items;
+          if (json.folder_meta && typeof json.folder_meta === "object") state.folderMeta = json.folder_meta;
           render();
         }
       }
-    } catch {
-      // ignore
-    }
+    } catch {}
   }
+
+  // ---- Detail Modal & Progress Tracker ----
 
   function openModal(itemId) {
     const item = state.items.find((it) => it.id === itemId);
@@ -1632,14 +2086,18 @@
     state.draggingHistoryIdx = null;
     state.editingHistoryIdx = null;
     state.showAddLinkForm = false;
+    state.showSeasonsEditor = false;
     renderModal(item);
     els.detailModal.hidden = false;
     document.body.style.overflow = "hidden";
-    updateContextChip();
     els.modalClose.focus();
   }
 
   function closeModal() {
+    if (window.__bookmarksEditPasteHandler) {
+      document.removeEventListener("paste", window.__bookmarksEditPasteHandler);
+      window.__bookmarksEditPasteHandler = null;
+    }
     state.modalItemId = null;
     state.modalMode = "view";
     state.modalZoomed = false;
@@ -1647,10 +2105,10 @@
     state.draggingHistoryIdx = null;
     state.editingHistoryIdx = null;
     state.showAddLinkForm = false;
+    state.showSeasonsEditor = false;
     els.detailModal.hidden = true;
     els.modalCard.classList.remove("zoomed");
     document.body.style.overflow = "";
-    updateContextChip();
   }
 
   function stepModal(delta) {
@@ -1664,8 +2122,336 @@
     state.modalZoomed = false;
     state.editingHistoryIdx = null;
     state.showAddLinkForm = false;
+    state.showSeasonsEditor = false;
     renderModal(next);
-    updateContextChip();
+  }
+
+  async function saveProgress(item, payload, toastMsg = "Progress saved") {
+    const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/progress`, {
+      method: "PATCH",
+      body: payload,
+    });
+    if (data && data.ok) {
+      if (data.undo) state.undo = data.undo;
+      showToast(toastMsg);
+      await reloadCatalog();
+    } else {
+      showToast((data && data.error) || "Could not save progress", true);
+    }
+  }
+
+  function buildProgressSection(item) {
+    const kind = progressKindForType(item.type);
+    if (!kind) return null;
+    const p = item.progress && typeof item.progress === "object" ? item.progress : {};
+    const disp = getProgressDisplay(item);
+
+    const section = h("div", { className: "modal-section" });
+    const head = h("div", { className: "modal-section-head" }, [
+      h("span", { className: "modal-section-label" }, "Progress"),
+      state.serverOnline && (item.progress)
+        ? h("button", {
+            type: "button",
+            className: "modal-section-toggle",
+            onClick: () => saveProgress(item, { clear: true }, "Progress cleared"),
+          }, "Clear")
+        : null,
+    ]);
+    section.appendChild(head);
+
+    if (kind === "time") {
+      const curS = p.current_seconds;
+      const totS = p.total_seconds;
+      const forceH = Boolean((totS && totS >= 3600) || (curS && curS >= 3600));
+      if (disp || totS) {
+        section.appendChild(
+          h("div", { className: "prog-panel-summary" }, [
+            h("span", {}, disp ? disp.label : `Duration ${formatSecondsClock(totS, { forceHours: forceH })}`),
+            disp && disp.hasTotal
+              ? h("span", { className: "prog-panel-sub" }, `${Math.round(disp.pct)}%`)
+              : null,
+          ])
+        );
+        if (disp && disp.hasTotal) {
+          section.appendChild(h("div", { className: "prog-panel-bar" }, [
+            h("div", { className: "prog-panel-fill", style: `width: ${disp.pct.toFixed(1)}%` }),
+          ]));
+        }
+      }
+      if (state.serverOnline) {
+        const curIn = h("input", {
+          className: "mini-input",
+          type: "text",
+          style: "width: 112px; font-family: var(--font-mono);",
+          placeholder: "e.g. 12:45",
+          value: curS !== null && curS !== undefined ? formatSecondsClock(curS, { forceHours: forceH }) : "",
+        });
+        const totIn = h("input", {
+          className: "mini-input",
+          type: "text",
+          style: "width: 112px; font-family: var(--font-mono);",
+          placeholder: "Auto / 2:07:00",
+          value: totS ? formatSecondsClock(totS, { forceHours: totS >= 3600 }) : "",
+        });
+        const saveBtn = h("button", {
+          type: "button",
+          className: "mini-btn primary",
+          onClick: async () => {
+            const c = parseDurationInput(curIn.value);
+            const t = parseDurationInput(totIn.value);
+            if (Number.isNaN(c)) { showToast("Use time like 3:45, 1:12:00, or 45m", true); return; }
+            if (Number.isNaN(t)) { showToast("Use duration like 12:45, 2:07:00, or 127m", true); return; }
+            await saveProgress(item, { current_seconds: c, total_seconds: t });
+          },
+        }, "Save");
+        section.appendChild(
+          h("div", { className: "prog-controls-row" }, [
+            h("div", { className: "prog-field" }, [h("label", {}, "Watched / Time"), curIn]),
+            h("div", { className: "prog-field" }, [h("label", {}, "Total Duration"), totIn]),
+            saveBtn,
+          ])
+        );
+      }
+      return section;
+    }
+
+    if (kind === "episodes") {
+      const seasons = Array.isArray(p.seasons) ? [...p.seasons].sort((a, b) => a.season - b.season) : [];
+      let curS = p.current_season || (seasons[0]?.season || 1);
+      let curE = p.current_episode !== null && p.current_episode !== undefined ? Number(p.current_episode) : 0;
+      const activeSeasonObj = seasons.find((s) => Number(s.season) === Number(curS));
+      const seasonEps = activeSeasonObj && activeSeasonObj.episodes ? Number(activeSeasonObj.episodes) : null;
+      const totalAcrossAll = seasons.reduce((acc, s) => acc + (Number(s.episodes) || 0), 0);
+      const completedPrior = seasons
+        .filter((s) => Number(s.season) < Number(curS))
+        .reduce((acc, s) => acc + (Number(s.episodes) || 0), 0);
+
+      if (disp || seasonEps || seasons.length > 0) {
+        const rightNote = seasons.length > 1 && totalAcrossAll > 0
+          ? `${completedPrior + curE} / ${totalAcrossAll} total`
+          : (disp && disp.hasTotal ? `${Math.round(disp.pct)}%` : "");
+        section.appendChild(
+          h("div", { className: "prog-panel-summary" }, [
+            h("span", {}, disp ? disp.label : (seasonEps ? `S${curS} · 0 / ${seasonEps} episodes` : `Season ${curS}`)),
+            rightNote ? h("span", { className: "prog-panel-sub" }, rightNote) : null,
+          ])
+        );
+        if (disp && disp.hasTotal) {
+          section.appendChild(h("div", { className: "prog-panel-bar" }, [
+            h("div", { className: "prog-panel-fill", style: `width: ${disp.pct.toFixed(1)}%` }),
+          ]));
+        }
+      }
+
+      if (seasons.length > 0) {
+        const pills = h("div", { className: "prog-seasons-pills" });
+        for (const s of seasons) {
+          pills.appendChild(
+            h("button", {
+              type: "button",
+              className: `season-pill${Number(s.season) === Number(curS) ? " active" : ""}`,
+              title: s.title || `Season ${s.season}`,
+              onClick: () => {
+                if (!state.serverOnline) return;
+                saveProgress(item, { current_season: s.season, current_episode: 0, seasons }, `Switched to Season ${s.season}`);
+              },
+            }, s.episodes ? `S${s.season} · ${s.episodes} eps` : `S${s.season}`)
+          );
+        }
+        section.appendChild(pills);
+      }
+
+      if (state.serverOnline) {
+        const epInput = h("input", { type: "number", min: 0, max: 9999, value: String(curE), "aria-label": "Episodes watched" });
+        const commitEp = async (nextEp) => {
+          const clamped = seasonEps ? Math.min(seasonEps, Math.max(0, nextEp)) : Math.max(0, nextEp);
+          await saveProgress(item, { current_season: curS, current_episode: clamped, seasons }, `S${curS} · Ep ${clamped} saved`);
+        };
+        section.appendChild(
+          h("div", { className: "prog-controls-row", style: "align-items: center;" }, [
+            h("div", { className: "ep-stepper" }, [
+              h("button", { type: "button", title: "Previous episode", onClick: () => commitEp(curE - 1) }, "−"),
+              epInput,
+              h("button", { type: "button", title: "Next episode", onClick: () => commitEp(curE + 1) }, "+"),
+            ]),
+            h("span", { className: "prog-panel-sub" }, seasonEps ? `of ${seasonEps} episodes in S${curS}` : `episodes in S${curS}`),
+            h("button", {
+              type: "button",
+              className: "mini-btn primary",
+              onClick: () => commitEp(parseInt(epInput.value, 10) || 0),
+            }, "Save"),
+            h("button", {
+              type: "button",
+              className: "modal-section-toggle",
+              style: "margin-left: auto;",
+              onClick: () => {
+                state.showSeasonsEditor = !state.showSeasonsEditor;
+                renderModal(item);
+              },
+            }, state.showSeasonsEditor ? "Done" : "Edit seasons"),
+          ])
+        );
+
+        if (state.showSeasonsEditor) {
+          const draftSeasons = seasons.length > 0 ? seasons.map((s) => ({ ...s })) : [{ season: 1, episodes: seasonEps || null }];
+          const edWrap = h("div", { className: "seasons-editor" });
+          const renderEdRows = () => {
+            edWrap.innerHTML = "";
+            draftSeasons.forEach((s, idx) => {
+              const sNumIn = h("input", { className: "mini-input", type: "number", min: 1, style: "width: 68px;", value: String(s.season) });
+              const sEpIn = h("input", { className: "mini-input", type: "number", min: 1, style: "width: 84px;", placeholder: "Episodes", value: s.episodes ?? "" });
+              const sTitleIn = h("input", { className: "mini-input grow", type: "text", placeholder: "Title (optional)", value: s.title || "" });
+              sNumIn.addEventListener("input", () => { s.season = parseInt(sNumIn.value, 10) || idx + 1; });
+              sEpIn.addEventListener("input", () => { s.episodes = sEpIn.value ? parseInt(sEpIn.value, 10) : null; });
+              sTitleIn.addEventListener("input", () => { s.title = sTitleIn.value.trim(); });
+              edWrap.appendChild(
+                h("div", { className: "season-edit-row" }, [
+                  h("span", { className: "prog-panel-sub" }, "S"),
+                  sNumIn,
+                  sEpIn,
+                  sTitleIn,
+                  h("button", {
+                    type: "button",
+                    className: "icon-xs danger",
+                    title: "Remove season",
+                    onClick: () => { draftSeasons.splice(idx, 1); renderEdRows(); },
+                  }, "×"),
+                ])
+              );
+            });
+            edWrap.appendChild(
+              h("div", { className: "prog-controls-row" }, [
+                h("button", {
+                  type: "button",
+                  className: "mini-btn",
+                  onClick: () => {
+                    const nextNum = draftSeasons.reduce((m, x) => Math.max(m, Number(x.season) || 0), 0) + 1;
+                    draftSeasons.push({ season: nextNum, episodes: null, manual: true });
+                    renderEdRows();
+                  },
+                }, "+ Add season"),
+                h("button", {
+                  type: "button",
+                  className: "mini-btn primary",
+                  onClick: async () => {
+                    const cleaned = draftSeasons
+                      .filter((x) => Number(x.season) >= 1)
+                      .map((x) => ({ season: Number(x.season), episodes: x.episodes ? Number(x.episodes) : null, title: x.title || undefined, manual: true }));
+                    state.showSeasonsEditor = false;
+                    await saveProgress(item, { seasons: cleaned, current_season: curS, current_episode: curE }, "Seasons updated");
+                  },
+                }, "Save seasons"),
+              ])
+            );
+          };
+          renderEdRows();
+          section.appendChild(edWrap);
+        }
+      }
+      return section;
+    }
+
+    if (kind === "pages") {
+      const curPref = p.current_preface;
+      const totPref = p.total_preface;
+      const curPage = p.current_page;
+      const totPage = p.total_pages;
+
+      if (disp || totPage || totPref) {
+        section.appendChild(
+          h("div", { className: "prog-panel-summary" }, [
+            h("span", {}, disp ? disp.label : [totPref ? `${intToRoman(totPref)} preface` : "", totPage ? `${totPage} pages` : ""].filter(Boolean).join(" + ")),
+            disp && disp.hasTotal ? h("span", { className: "prog-panel-sub" }, `${Math.round(disp.pct)}%`) : null,
+          ])
+        );
+        if (disp && disp.hasTotal) {
+          section.appendChild(h("div", { className: "prog-panel-bar" }, [
+            h("div", { className: "prog-panel-fill", style: `width: ${disp.pct.toFixed(1)}%` }),
+          ]));
+        }
+      }
+
+      if (state.serverOnline) {
+        const prefCurIn = h("input", {
+          className: "mini-input",
+          type: "text",
+          placeholder: "e.g. xii",
+          value: curPref !== null && curPref !== undefined && curPref > 0 ? intToRoman(curPref) : (curPref === 0 ? "0" : ""),
+        });
+        const prefTotIn = h("input", {
+          className: "mini-input",
+          type: "text",
+          placeholder: "e.g. xxiv",
+          value: totPref ? intToRoman(totPref) : "",
+        });
+        const pageCurIn = h("input", {
+          className: "mini-input",
+          type: "number",
+          min: 0,
+          placeholder: "e.g. 42",
+          value: curPage !== null && curPage !== undefined ? String(curPage) : "",
+        });
+        const pageTotIn = h("input", {
+          className: "mini-input",
+          type: "number",
+          min: 1,
+          placeholder: "Auto / 440",
+          value: totPage ?? "",
+        });
+
+        section.appendChild(
+          h("div", { className: "book-dual-grid" }, [
+            h("div", { className: "book-track-box" }, [
+              h("div", { className: "book-track-head" }, [
+                h("span", {}, "Preface (Roman)"),
+                h("span", { className: "prog-panel-sub" }, "i, iv, xii…"),
+              ]),
+              h("div", { className: "book-track-inputs" }, [
+                prefCurIn,
+                h("span", { className: "prog-panel-sub" }, "/"),
+                prefTotIn,
+              ]),
+            ]),
+            h("div", { className: "book-track-box" }, [
+              h("div", { className: "book-track-head" }, [
+                h("span", {}, "Main Pages"),
+                h("span", { className: "prog-panel-sub" }, "1, 2, 3…"),
+              ]),
+              h("div", { className: "book-track-inputs" }, [
+                pageCurIn,
+                h("span", { className: "prog-panel-sub" }, "/"),
+                pageTotIn,
+              ]),
+            ]),
+          ])
+        );
+        section.appendChild(
+          h("div", { className: "prog-controls-row" }, [
+            h("button", {
+              type: "button",
+              className: "mini-btn primary",
+              onClick: async () => {
+                const cp = parseRomanOrInt(prefCurIn.value, { allowZero: true });
+                const tp = parseRomanOrInt(prefTotIn.value, { allowZero: false });
+                if (Number.isNaN(cp)) { showToast("Preface read must be a Roman numeral (xii) or number", true); return; }
+                if (Number.isNaN(tp)) { showToast("Preface total must be a Roman numeral (xxiv) or number", true); return; }
+                const mp = pageCurIn.value !== "" ? parseInt(pageCurIn.value, 10) : null;
+                const mt = pageTotIn.value !== "" ? parseInt(pageTotIn.value, 10) : null;
+                await saveProgress(item, {
+                  current_preface: cp,
+                  total_preface: tp,
+                  current_page: mp,
+                  total_pages: mt,
+                });
+              },
+            }, "Save reading progress"),
+          ])
+        );
+      }
+      return section;
+    }
+
+    return null;
   }
 
   function buildStatusHistorySection(item) {
@@ -1677,20 +2463,11 @@
 
     const statusSelect = h("select", { className: "mini-select", "aria-label": "Status" },
       statusesForType(item.type, canonCurrent).map((st) =>
-        h("option", { value: st, selected: st === canonCurrent }, statusLabel(st, item.type, item.folder))
+        h("option", { value: st, selected: st === canonCurrent }, statusLabel(st, item.type))
       )
     );
-    const dateInput = h("input", {
-      className: "mini-input",
-      type: "date",
-      value: todayInputDate(),
-      "aria-label": "Status date",
-    });
-    const noteInput = h("input", {
-      className: "mini-input grow",
-      type: "text",
-      placeholder: "Optional note…",
-    });
+    const dateInput = h("input", { className: "mini-input", type: "date", value: todayInputDate(), "aria-label": "Status date" });
+    const noteInput = h("input", { className: "mini-input grow", type: "text", placeholder: "Optional note…" });
     const applyBtn = h("button", {
       type: "button",
       className: "mini-btn primary",
@@ -1710,6 +2487,7 @@
         }
       },
     }, "Update");
+
     const section = h("div", { className: "modal-section" }, [
       h("div", { className: "modal-section-head" }, [
         h("span", { className: "modal-section-label" }, "Status"),
@@ -1731,22 +2509,19 @@
     ]);
 
     const list = h("div", { className: "history-list" });
-    // Display newest first (highest index at top), preserving true index for API edits/deletes/reorders
     for (let i = hist.length - 1; i >= 0; i--) {
       const entry = hist[i];
       const eStatus = normalizeStatusKey(entry.status);
       if (state.editingHistoryIdx === i && state.serverOnline) {
         const eSel = h("select", { className: "mini-select" },
-          statusesForType(item.type, eStatus).map((st) => h("option", { value: st, selected: st === eStatus }, statusLabel(st, item.type, item.folder)))
+          statusesForType(item.type, eStatus).map((st) => h("option", { value: st, selected: st === eStatus }, statusLabel(st, item.type)))
         );
         const eDate = h("input", { className: "mini-input", type: "date", value: toInputDate(entry.at) });
         const eNote = h("input", { className: "mini-input grow", type: "text", value: entry.note || "", placeholder: "Note…" });
         list.appendChild(
           h("div", { className: "history-item" }, [
             h("div", { className: "status-update-row", style: "width: 100%;" }, [
-              eSel,
-              eDate,
-              eNote,
+              eSel, eDate, eNote,
               h("button", {
                 type: "button",
                 className: "mini-btn primary",
@@ -1780,7 +2555,7 @@
         }, [
           h("div", { className: "history-item-main" }, [
             canDrag ? h("span", { className: "history-drag-handle", "aria-hidden": "true", title: "Drag to reorder" }, "⋮⋮") : null,
-            h("span", { className: `status-badge st-${eStatus}` }, statusLabel(eStatus, item.type, item.folder)),
+            h("span", { className: `status-badge st-${eStatus}` }, statusLabel(eStatus, item.type)),
             h("span", { className: "history-date" }, formatDate(entry.at) || entry.at),
             entry.note ? h("span", { className: "history-note" }, entry.note) : null,
           ]),
@@ -1790,7 +2565,6 @@
                   type: "button",
                   className: "icon-xs",
                   title: "Edit date / status",
-                  "aria-label": "Edit history entry",
                   onClick: () => { state.editingHistoryIdx = i; renderModal(item); },
                 }, svgIcon(["M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"], 11)),
                 hist.length > 1
@@ -1799,9 +2573,7 @@
                       className: "icon-xs danger",
                       title: "Delete entry",
                       onClick: async () => {
-                        const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/history/${i}`, {
-                          method: "DELETE",
-                        });
+                        const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/history/${i}`, { method: "DELETE" });
                         if (data.ok) {
                           showToast("History entry removed");
                           await reloadCatalog();
@@ -1861,7 +2633,6 @@
       }
     }
     section.appendChild(list);
-
     return section;
   }
 
@@ -1886,9 +2657,7 @@
                 className: "custom-link-del",
                 title: `Remove ${lbl} link`,
                 onClick: async () => {
-                  const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/links/${encodeURIComponent(href)}`, {
-                    method: "DELETE",
-                  });
+                  const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/links/${encodeURIComponent(href)}`, { method: "DELETE" });
                   if (data.ok) {
                     showToast(`Removed ${lbl} link`);
                     await reloadCatalog();
@@ -1901,7 +2670,6 @@
         ])
       );
     }
-
     if (links.length === 0 && !state.showAddLinkForm) {
       pills.appendChild(h("span", { className: "modal-foot-meta" }, "No purchase or watch links yet."));
     }
@@ -1931,12 +2699,8 @@
         placeholder: "https://amzn.in/d/… or Netflix/store URL",
         onInput: () => {
           const valid = safeHttpUrl(urlIn.value);
-          if (valid) {
-            previewTag.textContent = `→ ${deriveLinkLabel(valid)}`;
-            previewTag.hidden = false;
-          } else {
-            previewTag.hidden = true;
-          }
+          if (valid) { previewTag.textContent = `→ ${deriveLinkLabel(valid)}`; previewTag.hidden = false; }
+          else previewTag.hidden = true;
         },
       });
       const kindSel = h("select", { className: "mini-select" }, [
@@ -1946,21 +2710,13 @@
         h("option", { value: "listen" }, "Listen"),
         h("option", { value: "link" }, "Link"),
       ]);
-      const customLbl = h("input", {
-        className: "mini-input",
-        type: "text",
-        placeholder: "Label (auto)",
-        style: "width: 110px;",
-      });
+      const customLbl = h("input", { className: "mini-input", type: "text", placeholder: "Label (auto)", style: "width: 110px;" });
       const saveBtn = h("button", {
         type: "button",
         className: "mini-btn primary",
         onClick: async () => {
           const u = safeHttpUrl(urlIn.value);
-          if (!u) {
-            showToast("Enter a valid http/https URL", true);
-            return;
-          }
+          if (!u) { showToast("Enter a valid http/https URL", true); return; }
           const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/links`, {
             method: "POST",
             body: { url: u, label: customLbl.value.trim(), kind: kindSel.value },
@@ -1974,18 +2730,15 @@
           }
         },
       }, "Save");
-      section.appendChild(
-        h("div", { className: "status-update-row" }, [urlIn, kindSel, customLbl, previewTag, saveBtn])
-      );
+      section.appendChild(h("div", { className: "status-update-row" }, [urlIn, kindSel, customLbl, previewTag, saveBtn]));
     }
-
     return section;
   }
 
   function syncModalTopbar(isEdit) {
-    if (els.modalPrev) els.modalPrev.hidden = isEdit;
-    if (els.modalNext) els.modalNext.hidden = isEdit;
-    if (els.modalClose) els.modalClose.hidden = isEdit;
+    els.modalPrev.hidden = isEdit;
+    els.modalNext.hidden = isEdit;
+    els.modalClose.hidden = isEdit;
     if (isEdit) {
       els.modalZoomBtn.hidden = true;
       els.modalRefreshBtn.hidden = true;
@@ -1994,23 +2747,18 @@
       els.modalRefreshBtn.hidden = !state.serverOnline;
       els.modalEditBtn.hidden = !state.serverOnline;
     }
-    if (els.modalEditLeft) {
-      els.modalEditLeft.hidden = !isEdit;
-      if (!isEdit) els.modalEditLeft.innerHTML = "";
-    }
-    if (els.modalEditRight) {
-      els.modalEditRight.hidden = !isEdit;
-      if (!isEdit) els.modalEditRight.innerHTML = "";
+    els.modalEditLeft.hidden = !isEdit;
+    els.modalEditRight.hidden = !isEdit;
+    if (!isEdit) {
+      els.modalEditLeft.innerHTML = "";
+      els.modalEditRight.innerHTML = "";
     }
   }
 
-  // ---- Markdown renderer & live-formatted editor (Personal Notes) ----
+  // ---- Markdown Renderer & Live-Formatted Editor (Personal Notes) ----
 
   function escapeHtmlText(text) {
-    return String(text || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;");
+    return String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
   function trimAutolinkTrailing(rawUrl) {
@@ -2018,21 +2766,10 @@
     let trail = "";
     while (url.length > 0) {
       const ch = url[url.length - 1];
-      if (".,;:!?".includes(ch)) {
-        trail = ch + trail;
-        url = url.slice(0, -1);
-      } else if (ch === ")") {
-        const opens = (url.match(/\(/g) || []).length;
-        const closes = (url.match(/\)/g) || []).length;
-        if (closes > opens) {
-          trail = ch + trail;
-          url = url.slice(0, -1);
-        } else {
-          break;
-        }
-      } else {
-        break;
-      }
+      if (".,;:!?".includes(ch)) { trail = ch + trail; url = url.slice(0, -1); }
+      else if (ch === ")" && (url.match(/\)/g) || []).length > (url.match(/\(/g) || []).length) {
+        trail = ch + trail; url = url.slice(0, -1);
+      } else break;
     }
     return { url, trail };
   }
@@ -2040,37 +2777,20 @@
   function findClosingDelim(text, from, delim) {
     let idx = from;
     while (idx < text.length) {
-      if (text[idx] === "\\") {
-        idx += 2;
-        continue;
-      }
+      if (text[idx] === "\\") { idx += 2; continue; }
       if (text[idx] === "`") {
         let ticks = 0;
         while (idx + ticks < text.length && text[idx + ticks] === "`") ticks++;
         const closeTick = text.indexOf("`".repeat(ticks), idx + ticks);
-        if (closeTick !== -1) {
-          idx = closeTick + ticks;
-          continue;
-        }
+        if (closeTick !== -1) { idx = closeTick + ticks; continue; }
       }
       if (text.startsWith(delim, idx)) {
         const prev = idx > 0 ? text[idx - 1] : "";
         const next = idx + delim.length < text.length ? text[idx + delim.length] : "";
-        if (delim[0] === "_" && /[a-zA-Z0-9]/.test(next)) {
-          idx += 1;
-          continue;
-        }
+        if (delim[0] === "_" && /[a-zA-Z0-9]/.test(next)) { idx += 1; continue; }
         if (prev && !/\s/.test(prev)) {
-          // For single "*" or "_", avoid matching inside "**" / "__"
-          if (delim.length === 1 && (prev === delim || next === delim)) {
-            idx += 1;
-            continue;
-          }
-          // For "**bold *italic***", close the inner italic first before "**"
-          if (delim.length === 2 && next === delim[0] && text.slice(from, idx).includes(delim[0])) {
-            idx += 1;
-            continue;
-          }
+          if (delim.length === 1 && (prev === delim || next === delim)) { idx += 1; continue; }
+          if (delim.length === 2 && next === delim[0] && text.slice(from, idx).includes(delim[0])) { idx += 1; continue; }
           return idx;
         }
       }
@@ -2080,19 +2800,12 @@
   }
 
   function findMarkdownLinkEnd(text, start) {
-    // Expects text[start] === "["
     let depth = 0;
     let i = start;
     while (i < text.length) {
-      if (text[i] === "\\") {
-        i += 2;
-        continue;
-      }
+      if (text[i] === "\\") { i += 2; continue; }
       if (text[i] === "[") depth++;
-      else if (text[i] === "]") {
-        depth--;
-        if (depth === 0) break;
-      }
+      else if (text[i] === "]") { depth--; if (depth === 0) break; }
       i++;
     }
     if (i >= text.length || text[i + 1] !== "(") return null;
@@ -2100,159 +2813,71 @@
     let j = i + 2;
     let parens = 1;
     while (j < text.length && parens > 0) {
-      if (text[j] === "\\") {
-        j += 2;
-        continue;
-      }
+      if (text[j] === "\\") { j += 2; continue; }
       if (text[j] === "(") parens++;
       else if (text[j] === ")") parens--;
       j++;
     }
     if (parens !== 0) return null;
-    return {
-      label: text.slice(start + 1, labelEnd),
-      url: text.slice(labelEnd + 2, j - 1),
-      end: j,
-    };
+    return { label: text.slice(start + 1, labelEnd), url: text.slice(labelEnd + 2, j - 1), end: j };
   }
 
   function tokenizeMarkdownInline(text, callbacks) {
     const src = String(text || "");
     let i = 0;
     let buf = "";
-    const flush = () => {
-      if (buf) {
-        callbacks.text(buf);
-        buf = "";
-      }
-    };
-
+    const flush = () => { if (buf) { callbacks.text(buf); buf = ""; } };
     while (i < src.length) {
       const ch = src[i];
-
-      // Backslash escape
       if (ch === "\\" && i + 1 < src.length && /[\\*_`#\[\]()~>+\-.!]/.test(src[i + 1])) {
-        flush();
-        callbacks.escape(src[i + 1]);
-        i += 2;
-        continue;
+        flush(); callbacks.escape(src[i + 1]); i += 2; continue;
       }
-
-      // Inline code span (`...` or ``...``)
       if (ch === "`") {
         let ticks = 0;
         while (i + ticks < src.length && src[i + ticks] === "`") ticks++;
         const fence = "`".repeat(ticks);
         const close = src.indexOf(fence, i + ticks);
         if (close !== -1 && close > i + ticks) {
-          flush();
-          callbacks.code(fence, src.slice(i + ticks, close));
-          i = close + ticks;
-          continue;
+          flush(); callbacks.code(fence, src.slice(i + ticks, close)); i = close + ticks; continue;
         }
-        buf += fence;
-        i += ticks;
-        continue;
+        buf += fence; i += ticks; continue;
       }
-
-      // Markdown link [label](url)
       if (ch === "[") {
         const parsed = findMarkdownLinkEnd(src, i);
-        if (parsed) {
-          flush();
-          callbacks.link(parsed.label, parsed.url);
-          i = parsed.end;
-          continue;
-        }
+        if (parsed) { flush(); callbacks.link(parsed.label, parsed.url); i = parsed.end; continue; }
       }
-
-      // Autolink https://... or http://...
       if (ch === "h" && (src.startsWith("https://", i) || src.startsWith("http://", i))) {
         const prev = i > 0 ? src[i - 1] : "";
         if (!prev || /[\s(<>"']/.test(prev)) {
-          const rest = src.slice(i);
-          const m = rest.match(/^https?:\/\/[^\s<>"']+/);
+          const m = src.slice(i).match(/^https?:\/\/[^\s<>"']+/);
           if (m) {
             const { url, trail } = trimAutolinkTrailing(m[0]);
-            if (url.length > 8) {
+            if (url.length > 8) { flush(); callbacks.autolink(url); if (trail) buf += trail; i += m[0].length; continue; }
+          }
+        }
+      }
+      let matched = false;
+      for (const [delim, fnName] of [["***", "boldItalic"], ["___", "boldItalic"], ["**", "bold"], ["__", "bold"], ["~~", "strike"], ["*", "italic"], ["_", "italic"]]) {
+        if (src.startsWith(delim, i)) {
+          const prev = i > 0 ? src[i - 1] : "";
+          const next = src[i + delim.length] || "";
+          const okSingle = delim.length !== 1 || next !== ch;
+          const okUnderscore = delim[0] !== "_" || !/[a-zA-Z0-9]/.test(prev);
+          if (next && !/\s/.test(next) && okSingle && okUnderscore) {
+            const close = findClosingDelim(src, i + delim.length, delim);
+            if (close > i + delim.length) {
               flush();
-              callbacks.autolink(url);
-              if (trail) buf += trail;
-              i += m[0].length;
-              continue;
+              callbacks[fnName](delim, src.slice(i + delim.length, close));
+              i = close + delim.length;
+              matched = true;
+              break;
             }
           }
         }
       }
-
-      // Strong + Em (***...*** or ___...___)
-      if ((src.startsWith("***", i) || src.startsWith("___", i))) {
-        const delim = src.slice(i, i + 3);
-        const prev = i > 0 ? src[i - 1] : "";
-        const next = src[i + 3] || "";
-        const okStart = next && !/\s/.test(next) && (delim[0] !== "_" || !/[a-zA-Z0-9]/.test(prev));
-        if (okStart) {
-          const close = findClosingDelim(src, i + 3, delim);
-          if (close > i + 3) {
-            flush();
-            callbacks.boldItalic(delim, src.slice(i + 3, close));
-            i = close + 3;
-            continue;
-          }
-        }
-      }
-
-      // Strong (**...** or __...__)
-      if (src.startsWith("**", i) || src.startsWith("__", i)) {
-        const delim = src.slice(i, i + 2);
-        const prev = i > 0 ? src[i - 1] : "";
-        const next = src[i + 2] || "";
-        const okStart = next && !/\s/.test(next) && (delim[0] !== "_" || !/[a-zA-Z0-9]/.test(prev));
-        if (okStart) {
-          const close = findClosingDelim(src, i + 2, delim);
-          if (close > i + 2) {
-            flush();
-            callbacks.bold(delim, src.slice(i + 2, close));
-            i = close + 2;
-            continue;
-          }
-        }
-      }
-
-      // Strikethrough (~~...~~)
-      if (src.startsWith("~~", i)) {
-        const next = src[i + 2] || "";
-        if (next && !/\s/.test(next)) {
-          const close = findClosingDelim(src, i + 2, "~~");
-          if (close > i + 2) {
-            flush();
-            callbacks.strike("~~", src.slice(i + 2, close));
-            i = close + 2;
-            continue;
-          }
-        }
-      }
-
-      // Emphasis (*...* or _..._)
-      if (ch === "*" || ch === "_") {
-        const prev = i > 0 ? src[i - 1] : "";
-        const next = src[i + 1] || "";
-        const okStart = next && !/\s/.test(next) && next !== ch && (ch !== "_" || !/[a-zA-Z0-9]/.test(prev));
-        if (okStart) {
-          const close = findClosingDelim(src, i + 1, ch);
-          if (close > i + 1) {
-            flush();
-            callbacks.italic(ch, src.slice(i + 1, close));
-            i = close + 1;
-            continue;
-          }
-        }
-      }
-
-      buf += ch;
-      i += 1;
+      if (matched) continue;
+      buf += ch; i += 1;
     }
-
     flush();
   }
 
@@ -2260,45 +2885,23 @@
     tokenizeMarkdownInline(text, {
       text: (t) => parent.appendChild(document.createTextNode(t)),
       escape: (ch) => parent.appendChild(document.createTextNode(ch)),
-      code: (_fence, body) => parent.appendChild(h("code", { className: "md-inline-code" }, body)),
+      code: (_f, body) => parent.appendChild(h("code", { className: "md-inline-code" }, body)),
       link: (label, rawUrl) => {
         const safe = safeHttpUrl(rawUrl.trim());
-        if (!safe) {
-          parent.appendChild(document.createTextNode(`[${label}](${rawUrl})`));
-          return;
-        }
+        if (!safe) { parent.appendChild(document.createTextNode(`[${label}](${rawUrl})`)); return; }
         const a = h("a", itemLinkProps(itemCtx, safe, { className: "md-link", title: safe }));
         appendMarkdownInline(a, label, itemCtx);
         parent.appendChild(a);
       },
       autolink: (rawUrl) => {
         const safe = safeHttpUrl(rawUrl);
-        if (!safe) {
-          parent.appendChild(document.createTextNode(rawUrl));
-          return;
-        }
+        if (!safe) { parent.appendChild(document.createTextNode(rawUrl)); return; }
         parent.appendChild(h("a", itemLinkProps(itemCtx, safe, { className: "md-link", title: safe }), rawUrl));
       },
-      boldItalic: (_delim, inner) => {
-        const em = h("em");
-        appendMarkdownInline(em, inner, itemCtx);
-        parent.appendChild(h("strong", {}, [em]));
-      },
-      bold: (_delim, inner) => {
-        const strong = h("strong");
-        appendMarkdownInline(strong, inner, itemCtx);
-        parent.appendChild(strong);
-      },
-      italic: (_delim, inner) => {
-        const em = h("em");
-        appendMarkdownInline(em, inner, itemCtx);
-        parent.appendChild(em);
-      },
-      strike: (_delim, inner) => {
-        const del = h("del");
-        appendMarkdownInline(del, inner, itemCtx);
-        parent.appendChild(del);
-      },
+      boldItalic: (_d, inner) => { const em = h("em"); appendMarkdownInline(em, inner, itemCtx); parent.appendChild(h("strong", {}, [em])); },
+      bold: (_d, inner) => { const s = h("strong"); appendMarkdownInline(s, inner, itemCtx); parent.appendChild(s); },
+      italic: (_d, inner) => { const e = h("em"); appendMarkdownInline(e, inner, itemCtx); parent.appendChild(e); },
+      strike: (_d, inner) => { const d = h("del"); appendMarkdownInline(d, inner, itemCtx); parent.appendChild(d); },
     });
   }
 
@@ -2309,32 +2912,13 @@
       const task = u[3].match(/^\[([ xX\-cC])\]\s+(.*)$/);
       if (task) {
         const marker = task[1].toLowerCase();
-        const taskState =
-          marker === "x" ? "checked"
-            : marker === "-" ? "partial"
-              : marker === "c" ? "cancelled"
-                : "unchecked";
-        return {
-          kind: "ul",
-          indent,
-          isTask: true,
-          checked: taskState === "checked",
-          taskState,
-          content: task[2],
-        };
+        const taskState = marker === "x" ? "checked" : marker === "-" ? "partial" : marker === "c" ? "cancelled" : "unchecked";
+        return { kind: "ul", indent, isTask: true, checked: taskState === "checked", taskState, content: task[2] };
       }
       return { kind: "ul", indent, isTask: false, checked: false, taskState: "", content: u[3] };
     }
     const o = line.match(/^(\s*)(\d+)\.\s+(.*)$/);
-    if (o) {
-      return {
-        kind: "ol",
-        indent: o[1].replace(/\t/g, "  ").length,
-        isTask: false,
-        checked: false,
-        content: o[3],
-      };
-    }
+    if (o) return { kind: "ol", indent: o[1].replace(/\t/g, "  ").length, isTask: false, checked: false, content: o[3] };
     return null;
   }
 
@@ -2345,81 +2929,39 @@
   function renderMarkdownBlocks(container, raw, itemCtx = null) {
     const lines = String(raw || "").replace(/\r\n?/g, "\n").split("\n");
     let i = 0;
-
     while (i < lines.length) {
       const line = lines[i];
-
-      if (!line.trim()) {
-        i++;
-        continue;
-      }
-
-      // Fenced code block
+      if (!line.trim()) { i++; continue; }
       const fenceMatch = line.match(/^\s*```([\w+-]*)\s*$/);
       if (fenceMatch) {
         const lang = fenceMatch[1] || "";
         const codeLines = [];
         i++;
-        while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
-          codeLines.push(lines[i]);
-          i++;
-        }
+        while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { codeLines.push(lines[i]); i++; }
         if (i < lines.length) i++;
-        const pre = h("pre", { className: "md-codeblock" }, [
-          lang ? h("span", { className: "md-code-lang" }, lang) : null,
-          h("code", {}, codeLines.join("\n")),
-        ]);
-        container.appendChild(pre);
+        container.appendChild(h("pre", { className: "md-codeblock" }, [lang ? h("span", { className: "md-code-lang" }, lang) : null, h("code", {}, codeLines.join("\n"))]));
         continue;
       }
-
-      // Horizontal rule
-      if (isMarkdownHr(line)) {
-        container.appendChild(h("hr", { className: "md-hr" }));
-        i++;
-        continue;
-      }
-
-      // ATX heading
-      const headingMatch = line.match(/^(#{1,6})\s+(.+?)(?:\s+#+)?$/);
-      if (headingMatch) {
-        const level = headingMatch[1].length;
-        const el = h(`h${level}`, { className: `md-h md-h${level}` });
-        appendMarkdownInline(el, headingMatch[2], itemCtx);
-        container.appendChild(el);
-        i++;
-        continue;
-      }
-
-      // Blockquote
+      if (isMarkdownHr(line)) { container.appendChild(h("hr", { className: "md-hr" })); i++; continue; }
+      const hm = line.match(/^(#{1,6})\s+(.+?)(?:\s+#+)?$/);
+      if (hm) { const el = h(`h${hm[1].length}`, { className: `md-h md-h${hm[1].length}` }); appendMarkdownInline(el, hm[2], itemCtx); container.appendChild(el); i++; continue; }
       if (/^\s{0,3}>(?:\s?|$)/.test(line)) {
-        const quoteLines = [];
-        while (i < lines.length && /^\s{0,3}>(?:\s?|$)/.test(lines[i])) {
-          quoteLines.push(lines[i].replace(/^\s{0,3}>\s?/, ""));
-          i++;
-        }
+        const qLines = [];
+        while (i < lines.length && /^\s{0,3}>(?:\s?|$)/.test(lines[i])) { qLines.push(lines[i].replace(/^\s{0,3}>\s?/, "")); i++; }
         const bq = h("blockquote", { className: "md-blockquote" });
-        renderMarkdownBlocks(bq, quoteLines.join("\n"), itemCtx);
+        renderMarkdownBlocks(bq, qLines.join("\n"), itemCtx);
         container.appendChild(bq);
         continue;
       }
-
-      // Lists (ordered, unordered, task checklists with nesting)
       const firstList = matchListItem(line);
       if (firstList) {
-        const stack = [];
         const root = h(firstList.kind, { className: firstList.kind === "ol" ? "md-ol" : "md-ul" });
-        stack.push({ indent: firstList.indent, el: root, kind: firstList.kind });
+        const stack = [{ indent: firstList.indent, el: root, kind: firstList.kind }];
         container.appendChild(root);
-
         while (i < lines.length) {
           const item = matchListItem(lines[i]);
           if (!item) break;
-
-          while (stack.length > 1 && item.indent < stack[stack.length - 1].indent) {
-            stack.pop();
-          }
-
+          while (stack.length > 1 && item.indent < stack[stack.length - 1].indent) stack.pop();
           let current = stack[stack.length - 1];
           if (item.indent > current.indent) {
             const parentLi = current.el.lastElementChild;
@@ -2429,74 +2971,30 @@
               current = { indent: item.indent, el: nested, kind: item.kind };
               stack.push(current);
             }
-          } else if (item.kind !== current.kind && stack.length === 1) {
-            break;
-          }
-
-          const stateClass =
-            item.taskState === "checked" ? " is-checked"
-              : item.taskState === "partial" ? " is-partial"
-                : item.taskState === "cancelled" ? " is-cancelled"
-                  : "";
-          const li = h("li", {
-            className: item.isTask ? `md-task-item${stateClass}` : "md-li",
-          });
+          } else if (item.kind !== current.kind && stack.length === 1) break;
+          const sc = item.taskState === "checked" ? " is-checked" : item.taskState === "partial" ? " is-partial" : item.taskState === "cancelled" ? " is-cancelled" : "";
+          const li = h("li", { className: item.isTask ? `md-task-item${sc}` : "md-li" });
           if (item.isTask) {
-            if (item.taskState === "partial") {
-              li.appendChild(h("span", {
-                className: "md-checkbox md-checkbox-partial",
-                role: "img",
-                "aria-label": "Partially completed task",
-              }, [svgIcon(["M5 12h14"], 9)]));
-            } else if (item.taskState === "cancelled") {
-              li.appendChild(h("span", {
-                className: "md-checkbox md-checkbox-cancelled",
-                role: "img",
-                "aria-label": "Cancelled task",
-              }, [svgIcon(["M6 6l12 12", "M18 6L6 18"], 9)]));
-            } else {
-              li.appendChild(h("input", {
-                type: "checkbox",
-                className: "md-checkbox",
-                checked: item.checked,
-                disabled: true,
-                "aria-label": item.checked ? "Completed task" : "Incomplete task",
-              }));
-            }
+            if (item.taskState === "partial") li.appendChild(h("span", { className: "md-checkbox md-checkbox-partial" }, [svgIcon(["M5 12h14"], 9)]));
+            else if (item.taskState === "cancelled") li.appendChild(h("span", { className: "md-checkbox md-checkbox-cancelled" }, [svgIcon(["M6 6l12 12", "M18 6L6 18"], 9)]));
+            else li.appendChild(h("input", { type: "checkbox", className: "md-checkbox", checked: item.checked, disabled: true }));
             const span = h("span", { className: "md-task-text" });
             appendMarkdownInline(span, item.content, itemCtx);
             li.appendChild(span);
-          } else {
-            appendMarkdownInline(li, item.content, itemCtx);
-          }
+          } else appendMarkdownInline(li, item.content, itemCtx);
           current.el.appendChild(li);
           i++;
         }
         continue;
       }
-
-      // Paragraph (preserve single newlines as <br>)
-      const paraLines = [];
+      const pLines = [];
       while (i < lines.length) {
         const cur = lines[i];
-        if (
-          !cur.trim() ||
-          /^\s*```/.test(cur) ||
-          isMarkdownHr(cur) ||
-          /^#{1,6}\s+/.test(cur) ||
-          /^\s{0,3}>(?:\s?|$)/.test(cur) ||
-          matchListItem(cur)
-        ) {
-          break;
-        }
-        paraLines.push(cur);
-        i++;
+        if (!cur.trim() || /^\s*```/.test(cur) || isMarkdownHr(cur) || /^#{1,6}\s+/.test(cur) || /^\s{0,3}>(?:\s?|$)/.test(cur) || matchListItem(cur)) break;
+        pLines.push(cur); i++;
       }
       const p = h("p", { className: "md-p" });
-      paraLines.forEach((pl, idx) => {
-        if (idx > 0) p.appendChild(document.createElement("br"));
-        appendMarkdownInline(p, pl, itemCtx);
-      });
+      pLines.forEach((pl, idx) => { if (idx > 0) p.appendChild(document.createElement("br")); appendMarkdownInline(p, pl, itemCtx); });
       container.appendChild(p);
     }
   }
@@ -2511,35 +3009,14 @@
     let out = "";
     tokenizeMarkdownInline(text, {
       text: (t) => { out += escapeHtmlText(t); },
-      escape: (ch) => {
-        out += `<span class="md-tok-mark">\\</span><span class="md-tok-esc">${escapeHtmlText(ch)}</span>`;
-      },
-      code: (fence, body) => {
-        const f = escapeHtmlText(fence);
-        out += `<span class="md-tok-code"><span class="md-tok-mark">${f}</span>${escapeHtmlText(body)}<span class="md-tok-mark">${f}</span></span>`;
-      },
-      link: (label, url) => {
-        out += `<span class="md-tok-mark">[</span><span class="md-tok-link">${highlightMarkdownInlineHtml(label)}</span><span class="md-tok-mark">](</span><span class="md-tok-url">${escapeHtmlText(url)}</span><span class="md-tok-mark">)</span>`;
-      },
-      autolink: (url) => {
-        out += `<span class="md-tok-url">${escapeHtmlText(url)}</span>`;
-      },
-      boldItalic: (delim, inner) => {
-        const d = escapeHtmlText(delim);
-        out += `<span class="md-tok-mark">${d}</span><span class="md-tok-bold md-tok-italic">${highlightMarkdownInlineHtml(inner)}</span><span class="md-tok-mark">${d}</span>`;
-      },
-      bold: (delim, inner) => {
-        const d = escapeHtmlText(delim);
-        out += `<span class="md-tok-mark">${d}</span><span class="md-tok-bold">${highlightMarkdownInlineHtml(inner)}</span><span class="md-tok-mark">${d}</span>`;
-      },
-      italic: (delim, inner) => {
-        const d = escapeHtmlText(delim);
-        out += `<span class="md-tok-mark">${d}</span><span class="md-tok-italic">${highlightMarkdownInlineHtml(inner)}</span><span class="md-tok-mark">${d}</span>`;
-      },
-      strike: (delim, inner) => {
-        const d = escapeHtmlText(delim);
-        out += `<span class="md-tok-mark">${d}</span><span class="md-tok-strike">${highlightMarkdownInlineHtml(inner)}</span><span class="md-tok-mark">${d}</span>`;
-      },
+      escape: (ch) => { out += `<span class="md-tok-mark">\\</span>${escapeHtmlText(ch)}`; },
+      code: (f, body) => { const ef = escapeHtmlText(f); out += `<span class="md-tok-code"><span class="md-tok-mark">${ef}</span>${escapeHtmlText(body)}<span class="md-tok-mark">${ef}</span></span>`; },
+      link: (label, url) => { out += `<span class="md-tok-mark">[</span><span class="md-tok-link">${highlightMarkdownInlineHtml(label)}</span><span class="md-tok-mark">](</span><span class="md-tok-url">${escapeHtmlText(url)}</span><span class="md-tok-mark">)</span>`; },
+      autolink: (url) => { out += `<span class="md-tok-url">${escapeHtmlText(url)}</span>`; },
+      boldItalic: (d, inner) => { const ed = escapeHtmlText(d); out += `<span class="md-tok-mark">${ed}</span><span class="md-tok-bold md-tok-italic">${highlightMarkdownInlineHtml(inner)}</span><span class="md-tok-mark">${ed}</span>`; },
+      bold: (d, inner) => { const ed = escapeHtmlText(d); out += `<span class="md-tok-mark">${ed}</span><span class="md-tok-bold">${highlightMarkdownInlineHtml(inner)}</span><span class="md-tok-mark">${ed}</span>`; },
+      italic: (d, inner) => { const ed = escapeHtmlText(d); out += `<span class="md-tok-mark">${ed}</span><span class="md-tok-italic">${highlightMarkdownInlineHtml(inner)}</span><span class="md-tok-mark">${ed}</span>`; },
+      strike: (d, inner) => { const ed = escapeHtmlText(d); out += `<span class="md-tok-mark">${ed}</span><span class="md-tok-strike">${highlightMarkdownInlineHtml(inner)}</span><span class="md-tok-mark">${ed}</span>`; },
     });
     return out;
   }
@@ -2547,96 +3024,34 @@
   function computeEditorLineBlocks(lines) {
     const blocks = [];
     let inFence = false;
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      if (/^\s*```[\w+-]*\s*$/.test(line)) {
-        inFence = !inFence;
-        blocks.push({
-          className: "md-line md-line-code md-line-fence",
-          html: `<span class="md-tok-mark">${escapeHtmlText(line)}</span>`,
-        });
-        continue;
-      }
-      if (inFence) {
-        blocks.push({
-          className: "md-line md-line-code",
-          html: line ? escapeHtmlText(line) : "<br>",
-        });
-        continue;
-      }
-      if (line === "") {
-        blocks.push({ className: "md-line", html: "<br>" });
-        continue;
-      }
-      if (isMarkdownHr(line)) {
-        blocks.push({
-          className: "md-line md-line-hr",
-          html: `<span class="md-tok-mark md-tok-hr">${escapeHtmlText(line)}</span>`,
-        });
-        continue;
-      }
+    for (const line of lines) {
+      if (/^\s*```[\w+-]*\s*$/.test(line)) { inFence = !inFence; blocks.push({ className: "md-line md-line-code", html: `<span class="md-tok-mark">${escapeHtmlText(line)}</span>` }); continue; }
+      if (inFence) { blocks.push({ className: "md-line md-line-code", html: line ? escapeHtmlText(line) : "<br>" }); continue; }
+      if (line === "") { blocks.push({ className: "md-line", html: "<br>" }); continue; }
+      if (isMarkdownHr(line)) { blocks.push({ className: "md-line md-line-hr", html: `<span class="md-tok-mark">${escapeHtmlText(line)}</span>` }); continue; }
       const hm = line.match(/^(#{1,6})(\s+)(.*)$/);
-      if (hm) {
-        const level = hm[1].length;
-        blocks.push({
-          className: `md-line md-line-h md-line-h${level}`,
-          html: `<span class="md-tok-mark md-tok-hmark">${escapeHtmlText(hm[1] + hm[2])}</span>${highlightMarkdownInlineHtml(hm[3])}`,
-        });
-        continue;
-      }
+      if (hm) { blocks.push({ className: `md-line md-line-h md-line-h${hm[1].length}`, html: `<span class="md-tok-mark md-tok-hmark">${escapeHtmlText(hm[1] + hm[2])}</span>${highlightMarkdownInlineHtml(hm[3])}` }); continue; }
       const qm = line.match(/^(\s{0,3}>\s?)(.*)$/);
-      if (qm) {
-        blocks.push({
-          className: "md-line md-line-quote",
-          html: `<span class="md-tok-mark md-tok-qmark">${escapeHtmlText(qm[1])}</span>${highlightMarkdownInlineHtml(qm[2])}`,
-        });
-        continue;
-      }
+      if (qm) { blocks.push({ className: "md-line md-line-quote", html: `<span class="md-tok-mark">${escapeHtmlText(qm[1])}</span>${highlightMarkdownInlineHtml(qm[2])}` }); continue; }
       const tm = line.match(/^(\s*)([-*+])(\s+)(\[[ xX\-cC]\])(\s*)(.*)$/);
       if (tm) {
-        const marker = tm[4][1].toLowerCase();
-        const stateCls =
-          marker === "x" ? " is-checked"
-            : marker === "-" ? " is-partial"
-              : marker === "c" ? " is-cancelled"
-                : "";
-        blocks.push({
-          className: `md-line md-line-list md-line-task${stateCls}`,
-          html: `${escapeHtmlText(tm[1])}<span class="md-tok-mark md-tok-bullet">${escapeHtmlText(tm[2])}</span>${escapeHtmlText(tm[3])}<span class="md-tok-check${stateCls}">${escapeHtmlText(tm[4])}</span>${escapeHtmlText(tm[5])}<span class="md-task-live">${highlightMarkdownInlineHtml(tm[6])}</span>`,
-        });
+        const m = tm[4][1].toLowerCase();
+        const sc = m === "x" ? " is-checked" : m === "-" ? " is-partial" : m === "c" ? " is-cancelled" : "";
+        blocks.push({ className: `md-line md-line-task${sc}`, html: `${escapeHtmlText(tm[1])}<span class="md-tok-mark md-tok-bullet">${escapeHtmlText(tm[2])}</span>${escapeHtmlText(tm[3])}<span class="md-tok-check${sc}">${escapeHtmlText(tm[4])}</span>${escapeHtmlText(tm[5])}<span class="md-task-live">${highlightMarkdownInlineHtml(tm[6])}</span>` });
         continue;
       }
-      const um = line.match(/^(\s*)([-*+])(\s+)(.*)$/);
-      if (um) {
-        blocks.push({
-          className: "md-line md-line-list",
-          html: `${escapeHtmlText(um[1])}<span class="md-tok-mark md-tok-bullet">${escapeHtmlText(um[2])}</span>${escapeHtmlText(um[3])}${highlightMarkdownInlineHtml(um[4])}`,
-        });
-        continue;
-      }
-      const om = line.match(/^(\s*)(\d+\.)(\s+)(.*)$/);
-      if (om) {
-        blocks.push({
-          className: "md-line md-line-list",
-          html: `${escapeHtmlText(om[1])}<span class="md-tok-mark md-tok-bullet">${escapeHtmlText(om[2])}</span>${escapeHtmlText(om[3])}${highlightMarkdownInlineHtml(om[4])}`,
-        });
-        continue;
-      }
-      blocks.push({
-        className: "md-line",
-        html: highlightMarkdownInlineHtml(line),
-      });
+      const um = line.match(/^(\s*)([-*+])(\s+)(.*)$/) || line.match(/^(\s*)(\d+\.)(\s+)(.*)$/);
+      if (um) { blocks.push({ className: "md-line", html: `${escapeHtmlText(um[1])}<span class="md-tok-mark md-tok-bullet">${escapeHtmlText(um[2])}</span>${escapeHtmlText(um[3])}${highlightMarkdownInlineHtml(um[4])}` }); continue; }
+      blocks.push({ className: "md-line", html: highlightMarkdownInlineHtml(line) });
     }
     return blocks;
   }
 
-  function createMarkdownEditor({ value = "", placeholder = "Write notes in Markdown… (**bold**, _italic_, ## heading, - list, `code`)", label = "Personal Notes" } = {}) {
+  function createMarkdownEditor({ value = "", placeholder = "Write notes in Markdown…", label = "Personal Notes" } = {}) {
     const initial = String(value || "").replace(/\r\n?/g, "\n");
     let composing = false;
     let isPreview = false;
     let currentValue = initial;
-
-    // Undo / redo history of { value, start, end }
     const history = [{ value: initial, start: initial.length, end: initial.length }];
     let historyIdx = 0;
     let historyTimer = null;
@@ -2650,94 +3065,65 @@
       "data-placeholder": placeholder,
       spellcheck: "true",
     });
-
-    const preview = h("div", {
-      className: "md-editor-preview modal-notes-body",
-      hidden: true,
-    });
+    const preview = h("div", { className: "md-editor-preview modal-notes-body", hidden: true });
 
     const readDomState = () => {
       const sel = window.getSelection();
       const hasSel = sel && sel.rangeCount > 0 && surface.contains(sel.anchorNode) && surface.contains(sel.focusNode);
-      const anchorNode = hasSel ? sel.anchorNode : null;
-      const anchorOffset = hasSel ? sel.anchorOffset : 0;
-      const focusNode = hasSel ? sel.focusNode : null;
-      const focusOffset = hasSel ? sel.focusOffset : 0;
-
-      let text = "";
-      let aPos = null;
-      let fPos = null;
-
-      const checkBoundary = (node, offset) => {
-        if (hasSel && node === anchorNode && offset === anchorOffset) aPos = text.length;
-        if (hasSel && node === focusNode && offset === focusOffset) fPos = text.length;
-      };
-
-      const walkChildren = (el, isTop) => {
-        const kids = el.childNodes;
-        for (let i = 0; i < kids.length; i++) {
-          checkBoundary(el, i);
-          const child = kids[i];
-          if (child.nodeType === 3) {
-            const len = child.nodeValue.length;
-            if (hasSel && child === anchorNode) aPos = text.length + Math.min(anchorOffset, len);
-            if (hasSel && child === focusNode) fPos = text.length + Math.min(focusOffset, len);
-            text += child.nodeValue;
-          } else if (child.nodeType === 1) {
-            const tag = child.tagName;
-            if (tag === "BR") {
-              // Ignore trailing placeholder <br> inside an otherwise empty line block
-              const isEmptyLineBr = !isTop && el.childNodes.length === 1;
-              if (!isEmptyLineBr) text += "\n";
-            } else if (isTop && (tag === "DIV" || tag === "P" || tag === "H1" || tag === "H2" || tag === "H3" || tag === "H4" || tag === "H5" || tag === "H6" || tag === "LI" || tag === "BLOCKQUOTE" || tag === "PRE")) {
-              if (i > 0) text += "\n";
-              walkChildren(child, false);
-            } else if (!isTop && (tag === "DIV" || tag === "P")) {
-              text += "\n";
-              walkChildren(child, false);
-            } else {
-              walkChildren(child, false);
-            }
+      const aNode = hasSel ? sel.anchorNode : null;
+      const aOff = hasSel ? sel.anchorOffset : 0;
+      const fNode = hasSel ? sel.focusNode : null;
+      const fOff = hasSel ? sel.focusOffset : 0;
+      let text = "", aPos = null, fPos = null;
+      const chk = (n, o) => { if (hasSel && n === aNode && o === aOff) aPos = text.length; if (hasSel && n === fNode && o === fOff) fPos = text.length; };
+      const walk = (el, isTop) => {
+        for (let i = 0; i < el.childNodes.length; i++) {
+          chk(el, i);
+          const c = el.childNodes[i];
+          if (c.nodeType === 3) {
+            if (hasSel && c === aNode) aPos = text.length + Math.min(aOff, c.nodeValue.length);
+            if (hasSel && c === fNode) fPos = text.length + Math.min(fOff, c.nodeValue.length);
+            text += c.nodeValue;
+          } else if (c.nodeType === 1) {
+            if (c.tagName === "BR") { if (!(!isTop && el.childNodes.length === 1)) text += "\n"; }
+            else if (isTop && /^(DIV|P|H[1-6]|LI|BLOCKQUOTE|PRE)$/.test(c.tagName)) { if (i > 0) text += "\n"; walk(c, false); }
+            else if (!isTop && (c.tagName === "DIV" || c.tagName === "P")) { text += "\n"; walk(c, false); }
+            else walk(c, false);
           }
         }
-        checkBoundary(el, kids.length);
+        chk(el, el.childNodes.length);
       };
-
-      walkChildren(surface, true);
-
-      // Normalize NBSP that browsers sometimes insert inside contenteditable
+      walk(surface, true);
       text = text.replace(/\u00a0/g, " ");
       const start = aPos !== null && fPos !== null ? Math.min(aPos, fPos) : text.length;
       const end = aPos !== null && fPos !== null ? Math.max(aPos, fPos) : start;
       return { value: text, start, end, hasSel };
     };
 
-    const resolveOffset = (targetOffset) => {
-      const children = surface.children;
-      if (children.length === 0) return { node: surface, offset: 0 };
-      let remaining = Math.max(0, targetOffset);
-      for (let i = 0; i < children.length; i++) {
-        const lineEl = children[i];
-        const lineLen = lineEl.textContent.length;
-        if (remaining <= lineLen || i === children.length - 1) {
-          if (lineLen === 0) return { node: lineEl, offset: 0 };
-          const walker = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
+    const resolveOffset = (target) => {
+      const ch = surface.children;
+      if (ch.length === 0) return { node: surface, offset: 0 };
+      let rem = Math.max(0, target);
+      for (let i = 0; i < ch.length; i++) {
+        const lineEl = ch[i];
+        const len = lineEl.textContent.length;
+        if (rem <= len || i === ch.length - 1) {
+          if (len === 0) return { node: lineEl, offset: 0 };
+          const w = document.createTreeWalker(lineEl, NodeFilter.SHOW_TEXT);
           let cur;
-          while ((cur = walker.nextNode())) {
-            if (remaining <= cur.nodeValue.length) {
-              return { node: cur, offset: remaining };
-            }
-            remaining -= cur.nodeValue.length;
+          while ((cur = w.nextNode())) {
+            if (rem <= cur.nodeValue.length) return { node: cur, offset: rem };
+            rem -= cur.nodeValue.length;
           }
           return { node: lineEl, offset: lineEl.childNodes.length };
         }
-        remaining -= lineLen + 1; // +1 for newline between line blocks
+        rem -= len + 1;
       }
-      const last = children[children.length - 1];
+      const last = ch[ch.length - 1];
       return { node: last, offset: last.childNodes.length };
     };
 
-    const setSelectionOffsets = (start, end = start) => {
+    const setSel = (start, end = start) => {
       const sel = window.getSelection();
       if (!sel) return;
       const a = resolveOffset(start);
@@ -2749,281 +3135,121 @@
       sel.addRange(range);
     };
 
-    const syncSurface = (valueText, restoreRange = null) => {
-      const normalized = String(valueText || "").replace(/\r\n?/g, "\n");
-      const lines = normalized.split("\n");
-      const blocks = computeEditorLineBlocks(lines);
-      currentValue = normalized;
-
-      const needsFullRebuild =
-        surface.children.length !== blocks.length ||
-        Array.from(surface.childNodes).some((n) => n.nodeType !== 1 || n.tagName !== "DIV");
-
+    const syncSurface = (val, restore = null) => {
+      const norm = String(val || "").replace(/\r\n?/g, "\n");
+      const blocks = computeEditorLineBlocks(norm.split("\n"));
+      currentValue = norm;
+      const rebuild = surface.children.length !== blocks.length || Array.from(surface.childNodes).some((n) => n.nodeType !== 1 || n.tagName !== "DIV");
       let changed = false;
-      if (needsFullRebuild) {
+      if (rebuild) {
         surface.innerHTML = "";
         for (const blk of blocks) {
-          const div = document.createElement("div");
-          div.className = blk.className;
-          div.innerHTML = blk.html;
-          surface.appendChild(div);
+          const d = document.createElement("div"); d.className = blk.className; d.innerHTML = blk.html; surface.appendChild(d);
         }
         changed = true;
       } else {
         for (let i = 0; i < blocks.length; i++) {
-          const div = surface.children[i];
-          const blk = blocks[i];
-          if (div.className !== blk.className) {
-            div.className = blk.className;
-            changed = true;
-          }
-          if (div.innerHTML !== blk.html) {
-            div.innerHTML = blk.html;
-            changed = true;
-          }
+          const d = surface.children[i], blk = blocks[i];
+          if (d.className !== blk.className) { d.className = blk.className; changed = true; }
+          if (d.innerHTML !== blk.html) { d.innerHTML = blk.html; changed = true; }
         }
       }
-
-      surface.dataset.empty = normalized === "" ? "true" : "false";
-      if (restoreRange && changed) {
-        setSelectionOffsets(restoreRange.start, restoreRange.end);
-      }
+      surface.dataset.empty = norm === "" ? "true" : "false";
+      if (restore && changed) setSel(restore.start, restore.end);
       if (isPreview) {
         preview.innerHTML = "";
-        if (normalized.trim()) preview.appendChild(renderMarkdown(normalized));
+        if (norm.trim()) preview.appendChild(renderMarkdown(norm));
         else preview.appendChild(h("span", { className: "md-preview-empty" }, "Nothing to preview yet."));
       }
     };
 
-    const pushHistory = (snapshot, immediate = false) => {
+    const pushHist = (snap, immediate = false) => {
       const commit = () => {
-        const last = history[historyIdx];
-        if (last && last.value === snapshot.value) return;
+        if (history[historyIdx]?.value === snap.value) return;
         history.splice(historyIdx + 1);
-        history.push(snapshot);
+        history.push(snap);
         if (history.length > 100) history.shift();
         historyIdx = history.length - 1;
       };
       clearTimeout(historyTimer);
-      if (immediate) commit();
-      else historyTimer = setTimeout(commit, 260);
+      if (immediate) commit(); else historyTimer = setTimeout(commit, 260);
     };
 
-    const applyEdit = (nextValue, nextStart, nextEnd = nextStart, { immediateHistory = true } = {}) => {
-      syncSurface(nextValue, { start: nextStart, end: nextEnd });
-      setSelectionOffsets(nextStart, nextEnd);
-      surface.focus();
-      pushHistory({ value: nextValue, start: nextStart, end: nextEnd }, immediateHistory);
-    };
+    const applyEdit = (nextVal, s, e = s) => { syncSurface(nextVal, { start: s, end: e }); setSel(s, e); surface.focus(); pushHist({ value: nextVal, start: s, end: e }, true); };
 
-    const wrapSelection = (before, after = before, placeholderText = "") => {
+    const wrapSelection = (before, after = before, ph = "") => {
       const st = isPreview ? { value: currentValue, start: currentValue.length, end: currentValue.length } : readDomState();
       if (isPreview) setMode(false);
-      const { value: val, start, end } = st;
-      const selected = val.slice(start, end);
-      // Toggle off if already wrapped right around selection
-      if (val.slice(Math.max(0, start - before.length), start) === before && val.slice(end, end + after.length) === after) {
-        const next = val.slice(0, start - before.length) + selected + val.slice(end + after.length);
-        applyEdit(next, start - before.length, end - before.length);
+      const sel = st.value.slice(st.start, st.end);
+      if (st.value.slice(Math.max(0, st.start - before.length), st.start) === before && st.value.slice(st.end, st.end + after.length) === after) {
+        applyEdit(st.value.slice(0, st.start - before.length) + sel + st.value.slice(st.end + after.length), st.start - before.length, st.end - before.length);
         return;
       }
-      const inner = selected || placeholderText;
-      const next = val.slice(0, start) + before + inner + after + val.slice(end);
-      applyEdit(next, start + before.length, start + before.length + inner.length);
+      const inner = sel || ph;
+      applyEdit(st.value.slice(0, st.start) + before + inner + after + st.value.slice(st.end), st.start + before.length, st.start + before.length + inner.length);
     };
 
     const toggleLinePrefix = (prefix, { cycleHeading = false } = {}) => {
       if (isPreview) setMode(false);
-      const { value: val, start, end } = readDomState();
-      const lineStart = val.lastIndexOf("\n", start - 1) + 1;
-      const nextNl = val.indexOf("\n", end);
-      const lineEnd = nextNl === -1 ? val.length : nextNl;
-      const block = val.slice(lineStart, lineEnd);
-      const lines = block.split("\n");
-      let deltaFirst = 0;
-      let deltaTotal = 0;
-      const updated = lines.map((line, idx) => {
-        let nextLine;
+      const st = readDomState();
+      const ls = st.value.lastIndexOf("\n", st.start - 1) + 1;
+      const nl = st.value.indexOf("\n", st.end);
+      const le = nl === -1 ? st.value.length : nl;
+      let df = 0, dt = 0;
+      const out = st.value.slice(ls, le).split("\n").map((line, idx) => {
+        let next;
         if (cycleHeading) {
           const hm = line.match(/^(#{1,3})\s+/);
-          if (!hm) nextLine = `## ${line}`;
-          else if (hm[1] === "##") nextLine = `### ${line.slice(hm[0].length)}`;
-          else if (hm[1] === "###") nextLine = `# ${line.slice(hm[0].length)}`;
-          else nextLine = line.slice(hm[0].length);
-        } else if (line.startsWith(prefix)) {
-          nextLine = line.slice(prefix.length);
-        } else {
-          nextLine = prefix + line;
-        }
-        const diff = nextLine.length - line.length;
-        if (idx === 0) deltaFirst = diff;
-        deltaTotal += diff;
-        return nextLine;
+          next = !hm ? `## ${line}` : hm[1] === "##" ? `### ${line.slice(hm[0].length)}` : hm[1] === "###" ? `# ${line.slice(hm[0].length)}` : line.slice(hm[0].length);
+        } else next = line.startsWith(prefix) ? line.slice(prefix.length) : prefix + line;
+        const d = next.length - line.length;
+        if (idx === 0) df = d;
+        dt += d;
+        return next;
       });
-      const nextVal = val.slice(0, lineStart) + updated.join("\n") + val.slice(lineEnd);
-      const nextStart = Math.max(lineStart, start + deltaFirst);
-      const nextEnd = Math.max(nextStart, end + deltaTotal);
-      applyEdit(nextVal, nextStart, nextEnd);
-    };
-
-    const handleUndoRedo = (redo) => {
-      clearTimeout(historyTimer);
-      const targetIdx = redo ? historyIdx + 1 : historyIdx - 1;
-      if (targetIdx < 0 || targetIdx >= history.length) return;
-      historyIdx = targetIdx;
-      const snap = history[historyIdx];
-      syncSurface(snap.value, { start: snap.start, end: snap.end });
-      setSelectionOffsets(snap.start, snap.end);
+      applyEdit(st.value.slice(0, ls) + out.join("\n") + st.value.slice(le), Math.max(ls, st.start + df), Math.max(ls, st.end + dt));
     };
 
     surface.addEventListener("compositionstart", () => { composing = true; });
-    surface.addEventListener("compositionend", () => {
-      composing = false;
-      const st = readDomState();
-      syncSurface(st.value, st.hasSel ? { start: st.start, end: st.end } : null);
-      pushHistory({ value: st.value, start: st.start, end: st.end });
-    });
-
-    surface.addEventListener("input", (e) => {
-      if (composing || e.isComposing) return;
-      const st = readDomState();
-      syncSurface(st.value, st.hasSel ? { start: st.start, end: st.end } : null);
-      pushHistory({ value: st.value, start: st.start, end: st.end });
-    });
-
-    surface.addEventListener("paste", (e) => {
-      e.preventDefault();
-      const pasted = (e.clipboardData?.getData("text/plain") || "").replace(/\r\n?/g, "\n");
-      const st = readDomState();
-      const next = st.value.slice(0, st.start) + pasted + st.value.slice(st.end);
-      const caret = st.start + pasted.length;
-      applyEdit(next, caret, caret);
-    });
-
+    surface.addEventListener("compositionend", () => { composing = false; const st = readDomState(); syncSurface(st.value, st.hasSel ? st : null); pushHist(st); });
+    surface.addEventListener("input", (e) => { if (composing || e.isComposing) return; const st = readDomState(); syncSurface(st.value, st.hasSel ? st : null); pushHist(st); });
+    surface.addEventListener("paste", (e) => { e.preventDefault(); const p = (e.clipboardData?.getData("text/plain") || "").replace(/\r\n?/g, "\n"); const st = readDomState(); applyEdit(st.value.slice(0, st.start) + p + st.value.slice(st.end), st.start + p.length); });
     surface.addEventListener("keydown", (e) => {
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
-
       if (mod && key === "z") {
         e.preventDefault();
-        handleUndoRedo(e.shiftKey);
+        clearTimeout(historyTimer);
+        const target = e.shiftKey ? historyIdx + 1 : historyIdx - 1;
+        if (target >= 0 && target < history.length) { historyIdx = target; const sn = history[historyIdx]; syncSurface(sn.value, sn); setSel(sn.start, sn.end); }
         return;
       }
-      if (e.ctrlKey && !e.metaKey && key === "y") {
-        e.preventDefault();
-        handleUndoRedo(true);
-        return;
-      }
-      if (mod && key === "b") {
-        e.preventDefault();
-        wrapSelection("**", "**", "bold");
-        return;
-      }
-      if (mod && key === "i") {
-        e.preventDefault();
-        wrapSelection("_", "_", "italic");
-        return;
-      }
-      if (mod && key === "e") {
-        e.preventDefault();
-        wrapSelection("`", "`", "code");
-        return;
-      }
-
-      if (e.key === "Tab") {
-        e.preventDefault();
-        const st = readDomState();
-        const lineStart = st.value.lastIndexOf("\n", st.start - 1) + 1;
-        const nextNl = st.value.indexOf("\n", st.end);
-        const lineEnd = nextNl === -1 ? st.value.length : nextNl;
-        const block = st.value.slice(lineStart, lineEnd);
-        const lines = block.split("\n");
-        let deltaFirst = 0;
-        let deltaTotal = 0;
-        const nextLines = lines.map((l, idx) => {
-          const nl = e.shiftKey ? l.replace(/^ {1,2}/, "") : `  ${l}`;
-          const diff = nl.length - l.length;
-          if (idx === 0) deltaFirst = diff;
-          deltaTotal += diff;
-          return nl;
-        });
-        const nextVal = st.value.slice(0, lineStart) + nextLines.join("\n") + st.value.slice(lineEnd);
-        applyEdit(nextVal, Math.max(lineStart, st.start + deltaFirst), Math.max(lineStart, st.end + deltaTotal));
-        return;
-      }
-
+      if (mod && key === "b") { e.preventDefault(); wrapSelection("**", "**", "bold"); return; }
+      if (mod && key === "i") { e.preventDefault(); wrapSelection("_", "_", "italic"); return; }
+      if (mod && key === "e") { e.preventDefault(); wrapSelection("`", "`", "code"); return; }
       if (e.key === "Enter" && !e.isComposing && !composing && !mod && !e.shiftKey) {
-        const st = readDomState();
-        const lineStart = st.value.lastIndexOf("\n", st.start - 1) + 1;
-        const curLineBefore = st.value.slice(lineStart, st.start);
-        const lineEndRaw = st.value.indexOf("\n", st.end);
-        const lineEnd = lineEndRaw === -1 ? st.value.length : lineEndRaw;
-        const curLineFull = st.value.slice(lineStart, lineEnd);
-
-        // Auto-continue task / bullet / ordered / quote lines
-        const contMatch =
-          curLineBefore.match(/^(\s*)([-*+]\s+\[[ xX\-cC]\]\s+)(.*)$/) ||
-          curLineBefore.match(/^(\s*)([-*+]\s+)(.*)$/) ||
-          curLineBefore.match(/^(\s*)(\d+\.\s+)(.*)$/) ||
-          curLineBefore.match(/^(\s{0,3})(>\s+)(.*)$/);
-
         e.preventDefault();
-        if (contMatch && st.start === st.end) {
-          const indent = contMatch[1];
-          const marker = contMatch[2];
-          const restBefore = contMatch[3];
-          // Empty marker line → exit list/quote cleanly
-          if (!restBefore.trim() && curLineFull.trim() === marker.trim()) {
-            const nextVal = st.value.slice(0, lineStart) + st.value.slice(lineEnd);
-            applyEdit(nextVal, lineStart, lineStart);
-            return;
-          }
-          let nextMarker = marker;
-          if (/\[[ xX\-cC]\]/.test(marker)) nextMarker = marker.replace(/\[[ xX\-cC]\]/, "[ ]");
-          else if (/^\d+\./.test(marker)) nextMarker = `${parseInt(marker, 10) + 1}. `;
-          const ins = `\n${indent}${nextMarker}`;
-          const nextVal = st.value.slice(0, st.start) + ins + st.value.slice(st.end);
-          applyEdit(nextVal, st.start + ins.length, st.start + ins.length);
-          return;
-        }
-
-        const nextVal = st.value.slice(0, st.start) + "\n" + st.value.slice(st.end);
-        applyEdit(nextVal, st.start + 1, st.start + 1);
+        const st = readDomState();
+        applyEdit(st.value.slice(0, st.start) + "\n" + st.value.slice(st.end), st.start + 1);
       }
     });
 
-    const writeTab = h("button", {
-      type: "button",
-      className: "md-mode-btn active",
-      onClick: () => setMode(false),
-    }, "Write");
-    const previewTab = h("button", {
-      type: "button",
-      className: "md-mode-btn",
-      onClick: () => setMode(true),
-    }, "Preview");
-
+    const writeTab = h("button", { type: "button", className: "md-mode-btn active", onClick: () => setMode(false) }, "Write");
+    const previewTab = h("button", { type: "button", className: "md-mode-btn", onClick: () => setMode(true) }, "Preview");
     const mkTool = (text, title, onClick, cls = "") =>
-      h("button", {
-        type: "button",
-        className: `md-tool-btn${cls ? ` ${cls}` : ""}`,
-        title,
-        onMousedown: (e) => e.preventDefault(),
-        onClick,
-      }, text);
-
+      h("button", { type: "button", className: `md-tool-btn${cls ? ` ${cls}` : ""}`, title, onMousedown: (e) => e.preventDefault(), onClick }, text);
     const toolGroup = h("div", { className: "md-tool-group" }, [
-      mkTool("H", "Cycle heading (# / ## / ###)", () => toggleLinePrefix("", { cycleHeading: true }), "is-heading"),
+      mkTool("H", "Cycle heading", () => toggleLinePrefix("", { cycleHeading: true }), "is-heading"),
       mkTool("B", "Bold (⌘B)", () => wrapSelection("**", "**", "bold"), "is-bold"),
       mkTool("I", "Italic (⌘I)", () => wrapSelection("_", "_", "italic"), "is-italic"),
-      mkTool("</>", "Inline code (⌘E)", () => wrapSelection("`", "`", "code"), "is-mono"),
-      mkTool("•", "Bullet list", () => toggleLinePrefix("- "), "is-symbol"),
-      mkTool("☐", "Checklist", () => toggleLinePrefix("- [ ] "), "is-symbol"),
-      mkTool("❝", "Quote", () => toggleLinePrefix("> "), "is-symbol"),
+      mkTool("</>", "Code (⌘E)", () => wrapSelection("`", "`", "code"), "is-mono"),
+      mkTool("•", "Bullet list", () => toggleLinePrefix("- ")),
+      mkTool("☐", "Checklist", () => toggleLinePrefix("- [ ] ")),
+      mkTool("❝", "Quote", () => toggleLinePrefix("> ")),
     ]);
 
-    const setMode = (previewOn) => {
-      isPreview = Boolean(previewOn);
+    const setMode = (pv) => {
+      isPreview = Boolean(pv);
       writeTab.classList.toggle("active", !isPreview);
       previewTab.classList.toggle("active", isPreview);
       surface.hidden = isPreview;
@@ -3033,38 +3259,16 @@
         preview.innerHTML = "";
         if (currentValue.trim()) preview.appendChild(renderMarkdown(currentValue));
         else preview.appendChild(h("span", { className: "md-preview-empty" }, "Nothing to preview yet."));
-      } else {
-        surface.focus();
-      }
+      } else surface.focus();
     };
 
-    const toolbar = h("div", { className: "md-editor-toolbar" }, [
-      toolGroup,
-      h("div", { className: "md-mode-switch", role: "group", "aria-label": "Editor mode" }, [
-        writeTab,
-        previewTab,
-      ]),
+    const el = h("div", { className: "md-editor" }, [
+      h("div", { className: "md-editor-toolbar" }, [toolGroup, h("div", { className: "md-mode-switch" }, [writeTab, previewTab])]),
+      surface,
+      preview,
     ]);
-
-    const el = h("div", { className: "md-editor" }, [toolbar, surface, preview]);
-
-    // Initialize formatted DOM
     syncSurface(initial);
-
-    return {
-      el,
-      getValue: () => currentValue,
-      setValue: (v) => {
-        const clean = String(v || "").replace(/\r\n?/g, "\n");
-        syncSurface(clean);
-        history.splice(0, history.length, { value: clean, start: clean.length, end: clean.length });
-        historyIdx = 0;
-      },
-      focus: () => {
-        if (isPreview) setMode(false);
-        surface.focus();
-      },
-    };
+    return { el, getValue: () => currentValue };
   }
 
   function renderModalEditForm(item) {
@@ -3073,9 +3277,6 @@
     syncModalTopbar(true);
 
     const titleIn = h("input", { type: "text", value: item.title || "", required: true });
-    const typeSel = h("select", {},
-      Object.entries(TYPE_META).map(([k, v]) => h("option", { value: k, selected: k === item.type }, v.label))
-    );
     const folderIn = h("input", { type: "text", value: item.folder || "" });
     const urlIn = h("input", { type: "url", value: item.url || "", placeholder: "Primary source URL (optional)" });
     const yearIn = h("input", { type: "number", value: item.year || "", min: 1880, max: 2100 });
@@ -3083,49 +3284,30 @@
     const addedIn = h("input", { type: "date", value: toInputDate(item.added_at) });
     const metaIn = h("input", { type: "text", value: item.meta || "" });
     const tagsIn = h("input", { type: "text", value: (item.tags || []).join(", "), placeholder: "comma-separated tags" });
-    const urlLabelIn = h("input", {
-      type: "text",
-      value: item.url_label || "",
-      placeholder: deriveLinkLabel(urlIn.value) || "Auto label",
-    });
-    urlIn.addEventListener("input", () => {
-      urlLabelIn.placeholder = deriveLinkLabel(urlIn.value) || "Auto label";
-    });
+    const urlLabelIn = h("input", { type: "text", value: item.url_label || "", placeholder: deriveLinkLabel(urlIn.value) || "Auto label" });
+    urlIn.addEventListener("input", () => { urlLabelIn.placeholder = deriveLinkLabel(urlIn.value) || "Auto label"; });
     const summaryIn = h("textarea", {}, item.summary || "");
-    const notesEditor = createMarkdownEditor({
-      value: item.notes || "",
-      label: "Personal Notes",
-    });
+    const notesEditor = createMarkdownEditor({ value: item.notes || "", label: "Personal Notes" });
 
-    // Type selector pills (no unselect — always one selected, styled like dashboard filter pills)
     let selectedType = item.type || "link";
     const typePillsWrap = h("div", { className: "form-pills" });
     const typePillBtns = new Map();
     for (const [typeKey, typeMeta] of Object.entries(TYPE_META)) {
       const btn = h("button", {
         type: "button",
-        className: `count-pill clickable${selectedType === typeKey ? " active" : ""}`,
+        className: `count-pill${selectedType === typeKey ? " active" : ""}`,
         onClick: () => {
           selectedType = typeKey;
-          for (const [k, b] of typePillBtns.entries()) {
-            b.classList.toggle("active", k === selectedType);
-          }
+          for (const [k, b] of typePillBtns.entries()) b.classList.toggle("active", k === selectedType);
         },
-      }, [
-        h("span", { className: "dot", style: `background: ${typeMeta.color}` }),
-        typeMeta.label,
-      ]);
+      }, [h("span", { className: "dot", style: `background: ${typeMeta.color}` }), typeMeta.label]);
       typePillBtns.set(typeKey, btn);
       typePillsWrap.appendChild(btn);
     }
 
     const nsfwCheck = h("input", { type: "checkbox", checked: Boolean(item.nsfw) });
-    // Browser selector pills (clicking the active pill clears selection)
     let selectedBrowser = String(item.browser || "").trim().toLowerCase();
-    const browserList = (state.browsers || []).map((b) => ({
-      id: String(b.id).toLowerCase(),
-      label: b.label,
-    }));
+    const browserList = (state.browsers || []).map((b) => ({ id: String(b.id).toLowerCase(), label: b.label }));
     if (selectedBrowser && !browserList.some((b) => b.id === selectedBrowser)) {
       browserList.push({ id: selectedBrowser, label: `${selectedBrowser} (not detected)` });
     }
@@ -3134,68 +3316,37 @@
     for (const b of browserList) {
       const btn = h("button", {
         type: "button",
-        className: `count-pill clickable${selectedBrowser === b.id ? " active" : ""}`,
-        title: selectedBrowser === b.id ? `Click to clear ${b.label}` : `Open links in ${b.label}`,
+        className: `count-pill${selectedBrowser === b.id ? " active" : ""}`,
         onClick: () => {
           selectedBrowser = selectedBrowser === b.id ? "" : b.id;
-          for (const [id, el] of browserPillBtns.entries()) {
-            const active = selectedBrowser === id;
-            el.classList.toggle("active", active);
-            el.title = active ? `Click to clear ${b.label}` : `Open links in ${b.label}`;
-          }
+          for (const [id, el] of browserPillBtns.entries()) el.classList.toggle("active", selectedBrowser === id);
         },
       }, b.label);
       browserPillBtns.set(b.id, btn);
       browserPillsWrap.appendChild(btn);
     }
-    const flowIn = item.type === "app" ? h("input", { type: "text", placeholder: "Input -> Core -> SQLite -> UI" }) : null;
-    const stackIn = item.type === "app" ? h("input", { type: "text", placeholder: "Python,SQLite" }) : null;
 
-    // Thumbnail upload / edit controls
-    const thumbPreviewImg = h("img", {
-      src: safeThumbPath(item.thumbnail, item.updated_at) || "",
-      alt: item.title || "Thumbnail preview",
-    });
-    const thumbStatus = h("div", { className: "thumb-editor-status" },
-      item.thumbnail_source ? `Source: ${item.thumbnail_source} · Paste (⌘V) or drop an image` : "Paste (⌘V), drop an image, or upload a file"
-    );
-    const thumbUrlIn = h("input", {
-      type: "url",
-      placeholder: "Paste image URL (https://...) to download locally",
-    });
-    const thumbFileIn = h("input", {
-      type: "file",
-      accept: "image/png,image/jpeg,image/webp,image/gif,image/svg+xml",
-      hidden: true,
-    });
+    const thumbPreviewImg = h("img", { src: safeThumbPath(item.thumbnail, item.updated_at) || "", alt: item.title || "Thumbnail preview" });
+    const thumbStatus = h("div", { className: "thumb-editor-status" }, item.thumbnail_source ? `Source: ${item.thumbnail_source} · Paste (⌘V) or drop an image` : "Paste (⌘V), drop, or upload an image");
+    const thumbUrlIn = h("input", { type: "url", placeholder: "Paste image URL (https://...) to download locally" });
+    const thumbFileIn = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,image/svg+xml", hidden: true });
     const thumbEditor = h("div", { className: "thumb-editor" });
 
     async function applyThumbPayload(payload, label) {
       thumbEditor.classList.add("is-busy");
       thumbStatus.textContent = label || "Updating thumbnail…";
       try {
-        const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/thumbnail`, {
-          method: "POST",
-          body: payload,
-        });
+        const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/thumbnail`, { method: "POST", body: payload });
         if (data && data.ok) {
           const newThumb = data.thumbnail || item.thumbnail;
-          const newSrc = data.thumbnail_source || "custom";
-          const stamp = String(Date.now());
           item.thumbnail = newThumb;
-          item.thumbnail_source = newSrc;
+          item.thumbnail_source = data.thumbnail_source || "custom";
           item.updated_at = new Date().toISOString();
-          thumbPreviewImg.src = safeThumbPath(newThumb, stamp);
-          thumbStatus.textContent = `Updated · Source: ${newSrc}`;
+          thumbPreviewImg.src = safeThumbPath(newThumb, String(Date.now()));
+          thumbStatus.textContent = `Updated · Source: ${item.thumbnail_source}`;
           thumbUrlIn.value = "";
-          // Sync background catalog cards without wiping unsaved edit inputs
           const match = state.items.find((x) => x.id === item.id);
-          if (match) {
-            match.thumbnail = newThumb;
-            match.thumbnail_source = newSrc;
-            match.updated_at = item.updated_at;
-            renderAll();
-          }
+          if (match) { match.thumbnail = newThumb; match.thumbnail_source = item.thumbnail_source; match.updated_at = item.updated_at; render(); }
           showToast(`Updated thumbnail for "${item.title}"`);
         } else {
           thumbStatus.textContent = (data && data.error) || "Thumbnail update failed";
@@ -3208,97 +3359,46 @@
 
     function handleThumbFile(file) {
       if (!file) return;
-      if (file.size > 8 * 1024 * 1024) {
-        showToast("Image must be 8 MB or smaller.", true);
-        return;
-      }
+      if (file.size > 8 * 1024 * 1024) { showToast("Image must be 8 MB or smaller.", true); return; }
       const reader = new FileReader();
-      reader.onload = () => {
-        applyThumbPayload(
-          { data_url: String(reader.result || ""), filename: file.name || "upload.png" },
-          `Uploading ${file.name || "image"}…`
-        );
-      };
-      reader.onerror = () => showToast("Could not read image file.", true);
+      reader.onload = () => applyThumbPayload({ data_url: String(reader.result || ""), filename: file.name || "upload.png" }, `Uploading ${file.name || "image"}…`);
       reader.readAsDataURL(file);
     }
 
-    thumbFileIn.addEventListener("change", () => {
-      const f = thumbFileIn.files && thumbFileIn.files[0];
-      handleThumbFile(f);
-      thumbFileIn.value = "";
-    });
-    thumbEditor.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      thumbEditor.classList.add("is-dragover");
-    });
-    thumbEditor.addEventListener("dragleave", () => {
-      thumbEditor.classList.remove("is-dragover");
-    });
-    thumbEditor.addEventListener("drop", (e) => {
-      e.preventDefault();
-      thumbEditor.classList.remove("is-dragover");
-      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) handleThumbFile(f);
-    });
+    thumbFileIn.addEventListener("change", () => { handleThumbFile(thumbFileIn.files?.[0]); thumbFileIn.value = ""; });
+    thumbEditor.addEventListener("dragover", (e) => { e.preventDefault(); thumbEditor.classList.add("is-dragover"); });
+    thumbEditor.addEventListener("dragleave", () => thumbEditor.classList.remove("is-dragover"));
+    thumbEditor.addEventListener("drop", (e) => { e.preventDefault(); thumbEditor.classList.remove("is-dragover"); handleThumbFile(e.dataTransfer?.files?.[0]); });
 
-    // Support macOS Cmd+V (and Ctrl+V) image paste anywhere in the edit modal
-    if (window.__bookmarksEditPasteHandler) {
-      document.removeEventListener("paste", window.__bookmarksEditPasteHandler);
-    }
+    if (window.__bookmarksEditPasteHandler) document.removeEventListener("paste", window.__bookmarksEditPasteHandler);
     window.__bookmarksEditPasteHandler = (e) => {
-      if (!els.detailModal || els.detailModal.hidden || state.modalMode !== "edit" || state.modalItemId !== item.id) {
-        return;
-      }
-      const items = e.clipboardData && e.clipboardData.items;
-      if (!items) return;
-      for (const clip of items) {
-        if (clip.kind === "file" && clip.type && clip.type.startsWith("image/")) {
+      if (els.detailModal.hidden || state.modalMode !== "edit" || state.modalItemId !== item.id) return;
+      for (const clip of e.clipboardData?.items || []) {
+        if (clip.kind === "file" && clip.type?.startsWith("image/")) {
           const file = clip.getAsFile();
-          if (file) {
-            e.preventDefault();
-            handleThumbFile(file);
-            return;
-          }
+          if (file) { e.preventDefault(); handleThumbFile(file); return; }
         }
       }
     };
     document.addEventListener("paste", window.__bookmarksEditPasteHandler);
 
-    const uploadThumbBtn = h("button", {
-      type: "button",
-      className: "mini-btn",
-      onClick: () => thumbFileIn.click(),
-    }, "Upload Image");
-    const useUrlThumbBtn = h("button", {
-      type: "button",
-      className: "mini-btn",
-      onClick: () => {
-        const u = thumbUrlIn.value.trim();
-        if (!u) {
-          showToast("Paste an image URL first.", true);
-          return;
-        }
-        applyThumbPayload({ url: u }, "Downloading image…");
-      },
-    }, "Use URL");
-    const refetchThumbBtn = h("button", {
-      type: "button",
-      className: "mini-btn",
-      onClick: () => applyThumbPayload({ refresh: true }, "Re-fetching poster…"),
-    }, "Re-fetch");
-
     thumbEditor.appendChild(h("div", { className: "thumb-editor-preview" }, [thumbPreviewImg]));
     thumbEditor.appendChild(h("div", { className: "thumb-editor-controls" }, [
-      h("div", { className: "thumb-editor-actions" }, [uploadThumbBtn, refetchThumbBtn, thumbFileIn]),
-      h("div", { className: "thumb-editor-url-row" }, [thumbUrlIn, useUrlThumbBtn]),
+      h("div", { className: "thumb-editor-actions" }, [
+        h("button", { type: "button", className: "mini-btn", onClick: () => thumbFileIn.click() }, "Upload Image"),
+        h("button", { type: "button", className: "mini-btn", onClick: () => applyThumbPayload({ refresh: true }, "Re-fetching poster…") }, "Re-fetch"),
+        thumbFileIn,
+      ]),
+      h("div", { className: "thumb-editor-url-row" }, [
+        thumbUrlIn,
+        h("button", { type: "button", className: "mini-btn", onClick: () => { if (!thumbUrlIn.value.trim()) { showToast("Paste an image URL first.", true); return; } applyThumbPayload({ url: thumbUrlIn.value.trim() }, "Downloading image…"); } }, "Use URL"),
+      ]),
       thumbStatus,
     ]));
 
     const form = h("form", {
       id: "editItemForm",
       className: "crud-form",
-      style: "padding: 0;",
       onSubmit: async (e) => {
         e.preventDefault();
         const body = {
@@ -3317,8 +3417,6 @@
           nsfw: nsfwCheck.checked,
           browser: selectedBrowser,
         };
-        if (flowIn && flowIn.value.trim()) body.flow = flowIn.value.trim();
-        if (stackIn && stackIn.value.trim()) body.stack = stackIn.value.trim();
 
         const { data } = await api(`/api/items/${encodeURIComponent(item.id)}`, { method: "PATCH", body });
         if (data.ok) {
@@ -3352,8 +3450,6 @@
         ]),
         h("div", { className: "form-field full" }, [h("label", {}, "Description"), summaryIn]),
         h("div", { className: "form-field full" }, [h("label", {}, "Personal Notes"), notesEditor.el]),
-        flowIn ? h("div", { className: "form-field" }, [h("label", {}, "Diagram Flow"), flowIn]) : null,
-        stackIn ? h("div", { className: "form-field" }, [h("label", {}, "Diagram Stack"), stackIn]) : null,
         h("div", { className: "form-privacy-row" }, [
           h("label", { className: "form-check" }, [nsfwCheck, "Private item (hide when private mode is on)"]),
           browserList.length > 0 ? browserPillsWrap : null,
@@ -3361,53 +3457,26 @@
       ]),
     ]);
 
-    if (els.modalEditLeft) {
-      els.modalEditLeft.innerHTML = "";
-      els.modalEditLeft.appendChild(
-        h("button", {
-          type: "button",
-          className: "danger-btn",
-          onClick: async () => {
-            if (!window.confirm(`Delete "${item.title}"? (You can undo immediately after.)`)) return;
-            const { data } = await api(`/api/items/${encodeURIComponent(item.id)}`, { method: "DELETE" });
-            if (data.ok) {
-              showToast(`Deleted "${item.title}"`);
-              closeModal();
-              await reloadCatalog({ keepModalOpen: false });
-            } else {
-              showToast(data.error || "Delete failed", true);
-            }
-          },
-        }, [
-          svgIcon(["M3 6h18", "M8 6V4h8v2", "M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14", "M10 11v6", "M14 11v6"], 14),
-          h("span", {}, "Delete"),
-        ])
-      );
-    }
+    els.modalEditLeft.innerHTML = "";
+    els.modalEditLeft.appendChild(
+      h("button", {
+        type: "button",
+        className: "danger-btn",
+        onClick: async () => {
+          if (!window.confirm(`Delete "${item.title}"? (You can undo immediately after.)`)) return;
+          const { data } = await api(`/api/items/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+          if (data.ok) {
+            showToast(`Deleted "${item.title}"`);
+            closeModal();
+            await reloadCatalog({ keepModalOpen: false });
+          } else showToast(data.error || "Delete failed", true);
+        },
+      }, [svgIcon(["M3 6h18", "M8 6V4h8v2", "M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14", "M10 11v6", "M14 11v6"], 14), h("span", {}, "Delete")])
+    );
 
-    if (els.modalEditRight) {
-      els.modalEditRight.innerHTML = "";
-      els.modalEditRight.appendChild(
-        h("button", {
-          type: "button",
-          className: "mini-btn",
-          onClick: () => {
-            state.modalMode = "view";
-            renderModal(item);
-          },
-        }, "Cancel")
-      );
-      els.modalEditRight.appendChild(
-        h("button", {
-          type: "submit",
-          className: "primary-btn",
-          form: "editItemForm",
-        }, [
-          svgIcon(["M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z", "M17 21v-8H7v8", "M7 3v5h8"], 14),
-          h("span", {}, "Save"),
-        ])
-      );
-    }
+    els.modalEditRight.innerHTML = "";
+    els.modalEditRight.appendChild(h("button", { type: "button", className: "mini-btn", onClick: () => { state.modalMode = "view"; renderModal(item); } }, "Cancel"));
+    els.modalEditRight.appendChild(h("button", { type: "submit", className: "primary-btn", form: "editItemForm" }, "Save"));
 
     els.modalBody.appendChild(form);
   }
@@ -3419,26 +3488,15 @@
     }
 
     syncModalTopbar(false);
-    els.modalEditBtn.textContent = "Edit";
-    const typeMeta = TYPE_META[item.type] || { label: item.type, color: "#94a3b8" };
+    const typeMeta = TYPE_META[item.type] || { label: item.type, color: "#64748b" };
     const canonStatus = normalizeStatusKey(item.status);
-    const stLabel = statusLabel(canonStatus, item.type, item.folder);
-    const isWide = item.thumbnail_kind === "diagram" || item.aspect === "landscape";
+    const stLabel = statusLabel(canonStatus, item.type);
+    const isWide = isWideCard(item);
     const isDiagram = item.thumbnail_kind === "diagram";
     const thumb = safeThumbPath(item.thumbnail, item.updated_at);
     const link = safeHttpUrl(item.url);
-
-    // Deduplicated source link label (e.g. Hidden Figures shows ONE clickable "wikipedia ↗" link!)
     const sourceLabel = link ? (item.url_label || deriveLinkLabel(link)) : "";
-    const normSrcLabel = sourceLabel.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const rawThumbSrc = (item.thumbnail_source || "").toLowerCase();
-    const normThumbSrc = rawThumbSrc.replace(/[^a-z0-9]/g, "");
-    const showDistinctCoverSource = Boolean(
-      rawThumbSrc &&
-      rawThumbSrc !== "generated-diagram" &&
-      rawThumbSrc !== "og-preview" &&
-      (!normSrcLabel || (normThumbSrc !== normSrcLabel && !normSrcLabel.includes(normThumbSrc) && !normThumbSrc.includes(normSrcLabel)))
-    );
+    const isBrowserFrame = isArticleSnapshot(item);
 
     els.modalCard.classList.toggle("zoomed", state.modalZoomed);
     els.modalZoomBtn.hidden = !isDiagram;
@@ -3446,70 +3504,35 @@
     els.modalBody.className = `modal-body${isWide ? " layout-wide" : ""}`;
     els.modalBody.innerHTML = "";
 
-    const isBrowserFrame = isArticleSnapshot(item);
     const media = h("div", { className: `modal-media ${isWide ? "is-wide" : "is-portrait"}${isDiagram ? " is-diagram" : ""}${isBrowserFrame ? " has-browser-frame" : ""}` }, [
       isBrowserFrame ? createSafariChrome(item) : null,
       thumb ? h("img", { src: thumb, alt: item.title }) : null,
     ]);
 
+    const progressSection = buildProgressSection(item);
+
     const info = h("div", { className: "modal-info" }, [
       h("div", { className: "modal-eyebrow" }, [
-        h("span", { className: "info-chip" }, [
-          h("span", { className: "dot", style: `background: ${typeMeta.color}; width: 6px; height: 6px;` }),
-          typeMeta.label,
-        ]),
+        h("span", { className: "info-chip" }, [h("span", { className: "dot", style: `background: ${typeMeta.color}; width: 6px; height: 6px;` }), typeMeta.label]),
         h("span", { className: `info-chip st-${canonStatus}` }, stLabel),
-        h("button", {
-          type: "button",
-          className: "info-chip clickable",
-          onClick: () => {
-            closeModal();
-            selectFolder(item.folder);
-          },
-        }, item.folder),
-        link
-          ? h("a", itemLinkProps(item, link, { className: "info-chip source-link-chip", title: link }), [
-              sourceLabel,
-              svgIcon(["M7 17L17 7", "M8 7h9v9"], 11),
-            ])
-          : null,
+        h("button", { type: "button", className: "info-chip clickable", onClick: () => { closeModal(); selectFolder(item.folder); } }, item.folder),
+        link ? h("a", itemLinkProps(item, link, { className: "info-chip source-link-chip", title: link }), [sourceLabel, svgIcon(["M7 17L17 7", "M8 7h9v9"], 11)]) : null,
       ]),
       h("h2", { className: "modal-title", id: "modalTitle" }, item.title),
       h("div", { className: "modal-meta-row" }, [
         item.year ? h("span", {}, String(item.year)) : null,
-        item.rating != null ? h("span", {}, `★ ${Number(item.rating).toFixed(1)} / 10`) : null,
+        item.rating !== null && item.rating !== undefined ? h("span", {}, `★ ${Number(item.rating).toFixed(1)} / 10`) : null,
         item.meta ? h("span", {}, item.meta) : null,
       ]),
       item.summary ? h("p", { className: "modal-summary" }, item.summary) : null,
-      item.notes
-        ? h("div", { className: "modal-notes" }, [
-            h("span", { className: "modal-notes-label" }, "Notes"),
-            h("div", { className: "modal-notes-body" }, [renderMarkdown(item.notes, item)]),
-          ])
-        : null,
+      item.notes ? h("div", { className: "modal-notes" }, [h("span", { className: "modal-notes-label" }, "Notes"), h("div", { className: "modal-notes-body" }, [renderMarkdown(item.notes, item)])]) : null,
       (item.tags || []).length > 0
-        ? h("div", { className: "modal-tags" },
-            item.tags.map((tag) =>
-              h("button", {
-                type: "button",
-                className: "tag-chip",
-                onClick: () => {
-                  closeModal();
-                  state.tag = tag;
-                  render();
-                },
-              }, `#${tag}`)
-            )
-          )
+        ? h("div", { className: "modal-tags" }, item.tags.map((tag) => h("button", { type: "button", className: "tag-chip", onClick: () => { closeModal(); state.tag = tag; render(); } }, `#${tag}`)))
         : null,
+      progressSection,
       buildStatusHistorySection(item),
       buildLinksSection(item),
-      h("div", { className: "modal-foot-meta" },
-        [
-          item.added_at ? `Added ${formatDate(item.added_at)}` : "",
-          showDistinctCoverSource ? ` · cover: ${rawThumbSrc}` : "",
-        ].filter(Boolean).join("")
-      ),
+      h("div", { className: "modal-foot-meta" }, [item.added_at ? `Added ${formatDate(item.added_at)}` : "", item.thumbnail_source ? ` · cover: ${item.thumbnail_source}` : ""].filter(Boolean).join("")),
     ]);
 
     els.modalBody.appendChild(media);
@@ -3535,26 +3558,20 @@
     let selectedType = defaultType;
     let selectedStatus = statusesForType(defaultType).includes(defaultStatus) ? defaultStatus : "wishlisted";
     let selectedBrowser = "";
-    let pendingThumb = null; // { type: "data_url", data_url, filename } | { type: "url", url }
+    let pendingThumb = null;
 
     const titleIn = h("input", { type: "text", placeholder: "e.g. Arrival (optional if URL pasted)" });
-    const folderIn = h("input", { type: "text", value: state.folder || "", placeholder: "Auto (e.g. Movies, Books, Videos/Tech)" });
+    const folderIn = h("input", { type: "text", value: state.folder || "", placeholder: "Auto (e.g. Movies, Books, Videos)" });
     const urlIn = h("input", { type: "url", placeholder: "Primary source URL (optional)" });
     const urlLabelIn = h("input", { type: "text", placeholder: "Auto label" });
-    urlIn.addEventListener("input", () => {
-      urlLabelIn.placeholder = deriveLinkLabel(urlIn.value) || "Auto label";
-    });
+    urlIn.addEventListener("input", () => { urlLabelIn.placeholder = deriveLinkLabel(urlIn.value) || "Auto label"; });
     const yearIn = h("input", { type: "number", placeholder: "2024", min: 1880, max: 2100 });
     const ratingIn = h("input", { type: "number", step: "0.1", min: 0, max: 10, placeholder: "e.g. 8.5" });
     const addedIn = h("input", { type: "date", value: todayInputDate() });
-    const metaIn = h("input", { type: "text", placeholder: "e.g. 1h 56m · Sci-Fi or Author" });
+    const metaIn = h("input", { type: "text", placeholder: "Subtitle / Author / Channel" });
     const tagsIn = h("input", { type: "text", placeholder: "comma-separated tags" });
     const summaryIn = h("textarea", { placeholder: "Auto-fetched cleanly if left blank" });
-    const notesEditor = createMarkdownEditor({
-      value: "",
-      placeholder: "Why are you saving this? (supports Markdown: **bold**, _italic_, ## heading, - list)",
-      label: "Personal Notes",
-    });
+    const notesEditor = createMarkdownEditor({ value: "", placeholder: "Why are you saving this? (supports Markdown)", label: "Personal Notes" });
 
     const linkPreview = h("span", { className: "link-preview-tag", hidden: true }, "");
     const extraLinkIn = h("input", {
@@ -3562,215 +3579,101 @@
       placeholder: "Optional buy/watch link (e.g. https://amzn.in/…)",
       onInput: () => {
         const valid = safeHttpUrl(extraLinkIn.value);
-        if (valid) {
-          linkPreview.textContent = `→ ${deriveLinkLabel(valid)}`;
-          linkPreview.hidden = false;
-        } else {
-          linkPreview.hidden = true;
-        }
+        if (valid) { linkPreview.textContent = `→ ${deriveLinkLabel(valid)}`; linkPreview.hidden = false; }
+        else linkPreview.hidden = true;
       },
     });
 
-    const flowIn = h("input", { type: "text", placeholder: "App only: Input -> Core -> SQLite -> UI" });
-    const stackIn = h("input", { type: "text", placeholder: "App only: Python,SQLite" });
-    const appExtras = h("div", { className: "form-row form-row-40-60", hidden: selectedType !== "app" }, [
-      h("div", { className: "form-field" }, [h("label", {}, "Diagram Flow"), flowIn]),
-      h("div", { className: "form-field" }, [h("label", {}, "Diagram Stack"), stackIn]),
-    ]);
-
-    // Type selector pills (matching Edit Bookmark)
     const typePillsWrap = h("div", { className: "form-pills" });
     const typePillBtns = new Map();
-
-    // Status selector pills (type-aware labels, synced with Type)
     const statusPillsWrap = h("div", { className: "form-pills" });
     const renderStatusPills = () => {
       statusPillsWrap.innerHTML = "";
       const allowed = statusesForType(selectedType);
       if (!allowed.includes(selectedStatus)) selectedStatus = allowed[0] || "wishlisted";
       for (const st of allowed) {
-        const btn = h("button", {
-          type: "button",
-          className: `count-pill clickable${selectedStatus === st ? " active" : ""}`,
-          onClick: () => {
-            selectedStatus = st;
-            renderStatusPills();
-          },
-        }, statusLabel(st, selectedType));
-        statusPillsWrap.appendChild(btn);
+        statusPillsWrap.appendChild(
+          h("button", {
+            type: "button",
+            className: `count-pill${selectedStatus === st ? " active" : ""}`,
+            onClick: () => { selectedStatus = st; renderStatusPills(); },
+          }, statusLabel(st, selectedType))
+        );
       }
     };
-
     for (const [typeKey, typeMeta] of Object.entries(TYPE_META)) {
       const btn = h("button", {
         type: "button",
-        className: `count-pill clickable${selectedType === typeKey ? " active" : ""}`,
+        className: `count-pill${selectedType === typeKey ? " active" : ""}`,
         onClick: () => {
           selectedType = typeKey;
-          for (const [k, b] of typePillBtns.entries()) {
-            b.classList.toggle("active", k === selectedType);
-          }
-          appExtras.hidden = selectedType !== "app";
+          for (const [k, b] of typePillBtns.entries()) b.classList.toggle("active", k === selectedType);
           renderStatusPills();
         },
-      }, [
-        h("span", { className: "dot", style: `background: ${typeMeta.color}` }),
-        typeMeta.label,
-      ]);
+      }, [h("span", { className: "dot", style: `background: ${typeMeta.color}` }), typeMeta.label]);
       typePillBtns.set(typeKey, btn);
       typePillsWrap.appendChild(btn);
     }
     renderStatusPills();
 
-    // Privacy & browser selector pills (matching Edit Bookmark)
     const nsfwCheck = h("input", { type: "checkbox", checked: false });
-    const browserList = (state.browsers || []).map((b) => ({
-      id: String(b.id).toLowerCase(),
-      label: b.label,
-    }));
+    const browserList = (state.browsers || []).map((b) => ({ id: String(b.id).toLowerCase(), label: b.label }));
     const browserPillsWrap = h("div", { className: "form-privacy-browsers" });
     const browserPillBtns = new Map();
     for (const b of browserList) {
       const btn = h("button", {
         type: "button",
-        className: "count-pill clickable",
-        title: `Open links in ${b.label}`,
+        className: "count-pill",
         onClick: () => {
           selectedBrowser = selectedBrowser === b.id ? "" : b.id;
-          for (const [id, el] of browserPillBtns.entries()) {
-            const active = selectedBrowser === id;
-            el.classList.toggle("active", active);
-            el.title = active ? `Click to clear ${b.label}` : `Open links in ${b.label}`;
-          }
+          for (const [id, el] of browserPillBtns.entries()) el.classList.toggle("active", selectedBrowser === id);
         },
       }, b.label);
       browserPillBtns.set(b.id, btn);
       browserPillsWrap.appendChild(btn);
     }
 
-    // Thumbnail upload / paste / drop / URL controls (matching Edit Bookmark)
     const thumbPreviewImg = h("img", { alt: "Thumbnail preview", hidden: true });
     const thumbPlaceholder = h("span", { className: "thumb-editor-placeholder" }, "Auto");
-    const defaultThumbStatus = "Paste (⌘V), drop an image, or upload a file (auto-fetched if empty)";
+    const defaultThumbStatus = "Paste (⌘V), drop, or upload an image (auto-fetched if empty)";
     const thumbStatus = h("div", { className: "thumb-editor-status" }, defaultThumbStatus);
-    const thumbUrlIn = h("input", {
-      type: "url",
-      placeholder: "Paste image URL (https://...) to download locally",
-    });
-    const thumbFileIn = h("input", {
-      type: "file",
-      accept: "image/png,image/jpeg,image/webp,image/gif,image/svg+xml",
-      hidden: true,
-    });
+    const thumbUrlIn = h("input", { type: "url", placeholder: "Paste image URL (https://...)" });
+    const thumbFileIn = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,image/svg+xml", hidden: true });
     const clearThumbBtn = h("button", {
-      type: "button",
-      className: "mini-btn",
-      hidden: true,
-      onClick: () => {
-        pendingThumb = null;
-        thumbPreviewImg.removeAttribute("src");
-        thumbPreviewImg.hidden = true;
-        thumbPlaceholder.hidden = false;
-        clearThumbBtn.hidden = true;
-        thumbUrlIn.value = "";
-        thumbStatus.textContent = defaultThumbStatus;
-      },
+      type: "button", className: "mini-btn", hidden: true,
+      onClick: () => { pendingThumb = null; thumbPreviewImg.removeAttribute("src"); thumbPreviewImg.hidden = true; thumbPlaceholder.hidden = false; clearThumbBtn.hidden = true; thumbUrlIn.value = ""; thumbStatus.textContent = defaultThumbStatus; },
     }, "Clear");
     const thumbEditor = h("div", { className: "thumb-editor" });
 
-    function setPendingThumbPreview(nextThumb, src, statusText) {
-      pendingThumb = nextThumb;
-      thumbPreviewImg.src = src;
-      thumbPreviewImg.hidden = false;
-      thumbPlaceholder.hidden = true;
-      clearThumbBtn.hidden = false;
-      thumbStatus.textContent = statusText;
-    }
-
-    function handleAddThumbFile(file) {
+    function setPending(next, src, txt) { pendingThumb = next; thumbPreviewImg.src = src; thumbPreviewImg.hidden = false; thumbPlaceholder.hidden = true; clearThumbBtn.hidden = false; thumbStatus.textContent = txt; }
+    function handleFile(file) {
       if (!file) return;
-      if (file.size > 8 * 1024 * 1024) {
-        showToast("Image must be 8 MB or smaller.", true);
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = String(reader.result || "");
-        setPendingThumbPreview(
-          { type: "data_url", data_url: dataUrl, filename: file.name || "upload.png" },
-          dataUrl,
-          `Ready to upload · ${file.name || "pasted image"}`
-        );
-      };
-      reader.onerror = () => showToast("Could not read image file.", true);
-      reader.readAsDataURL(file);
+      if (file.size > 8 * 1024 * 1024) { showToast("Image must be 8 MB or smaller.", true); return; }
+      const r = new FileReader();
+      r.onload = () => setPending({ type: "data_url", data_url: String(r.result || ""), filename: file.name || "upload.png" }, String(r.result || ""), `Ready · ${file.name || "pasted image"}`);
+      r.readAsDataURL(file);
     }
+    thumbFileIn.addEventListener("change", () => { handleFile(thumbFileIn.files?.[0]); thumbFileIn.value = ""; });
+    thumbEditor.addEventListener("dragover", (e) => { e.preventDefault(); thumbEditor.classList.add("is-dragover"); });
+    thumbEditor.addEventListener("dragleave", () => thumbEditor.classList.remove("is-dragover"));
+    thumbEditor.addEventListener("drop", (e) => { e.preventDefault(); thumbEditor.classList.remove("is-dragover"); handleFile(e.dataTransfer?.files?.[0]); });
 
-    thumbFileIn.addEventListener("change", () => {
-      const f = thumbFileIn.files && thumbFileIn.files[0];
-      handleAddThumbFile(f);
-      thumbFileIn.value = "";
-    });
-    thumbEditor.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      thumbEditor.classList.add("is-dragover");
-    });
-    thumbEditor.addEventListener("dragleave", () => {
-      thumbEditor.classList.remove("is-dragover");
-    });
-    thumbEditor.addEventListener("drop", (e) => {
-      e.preventDefault();
-      thumbEditor.classList.remove("is-dragover");
-      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f) handleAddThumbFile(f);
-    });
-
-    if (window.__bookmarksAddPasteHandler) {
-      document.removeEventListener("paste", window.__bookmarksAddPasteHandler);
-    }
+    if (window.__bookmarksAddPasteHandler) document.removeEventListener("paste", window.__bookmarksAddPasteHandler);
     window.__bookmarksAddPasteHandler = (e) => {
-      if (!els.addModal || els.addModal.hidden) return;
-      const items = e.clipboardData && e.clipboardData.items;
-      if (!items) return;
-      for (const clip of items) {
-        if (clip.kind === "file" && clip.type && clip.type.startsWith("image/")) {
-          const file = clip.getAsFile();
-          if (file) {
-            e.preventDefault();
-            handleAddThumbFile(file);
-            return;
-          }
+      if (els.addModal.hidden) return;
+      for (const clip of e.clipboardData?.items || []) {
+        if (clip.kind === "file" && clip.type?.startsWith("image/")) {
+          const f = clip.getAsFile();
+          if (f) { e.preventDefault(); handleFile(f); return; }
         }
       }
     };
     document.addEventListener("paste", window.__bookmarksAddPasteHandler);
 
-    const uploadThumbBtn = h("button", {
-      type: "button",
-      className: "mini-btn",
-      onClick: () => thumbFileIn.click(),
-    }, "Upload Image");
-    const useUrlThumbBtn = h("button", {
-      type: "button",
-      className: "mini-btn",
-      onClick: () => {
-        const u = safeHttpUrl(thumbUrlIn.value.trim());
-        if (!u) {
-          showToast("Paste a valid http(s) image URL first.", true);
-          return;
-        }
-        setPendingThumbPreview(
-          { type: "url", url: u },
-          u,
-          "Will download image locally on save"
-        );
-      },
-    }, "Use URL");
-
     thumbEditor.appendChild(h("div", { className: "thumb-editor-preview" }, [thumbPlaceholder, thumbPreviewImg]));
     thumbEditor.appendChild(h("div", { className: "thumb-editor-controls" }, [
-      h("div", { className: "thumb-editor-actions" }, [uploadThumbBtn, clearThumbBtn, thumbFileIn]),
-      h("div", { className: "thumb-editor-url-row" }, [thumbUrlIn, useUrlThumbBtn]),
+      h("div", { className: "thumb-editor-actions" }, [h("button", { type: "button", className: "mini-btn", onClick: () => thumbFileIn.click() }, "Upload Image"), clearThumbBtn, thumbFileIn]),
+      h("div", { className: "thumb-editor-url-row" }, [thumbUrlIn, h("button", { type: "button", className: "mini-btn", onClick: () => { const u = safeHttpUrl(thumbUrlIn.value.trim()); if (!u) { showToast("Paste a valid http(s) image URL first.", true); return; } setPending({ type: "url", url: u }, u, "Will download locally on save"); } }, "Use URL")]),
       thumbStatus,
     ]));
 
@@ -3798,11 +3701,7 @@
         ]),
         h("div", { className: "form-field full" }, [h("label", {}, "Description"), summaryIn]),
         h("div", { className: "form-field full" }, [h("label", {}, "Personal Notes"), notesEditor.el]),
-        h("div", { className: "form-field full" }, [
-          h("div", { className: "modal-section-head" }, [h("label", {}, "Purchase / Watch Link (optional)"), linkPreview]),
-          extraLinkIn,
-        ]),
-        appExtras,
+        h("div", { className: "form-field full" }, [h("div", { className: "modal-section-head" }, [h("label", {}, "Purchase / Watch Link (optional)"), linkPreview]), extraLinkIn]),
         h("div", { className: "form-privacy-row" }, [
           h("label", { className: "form-check" }, [nsfwCheck, "Private item (hide when private mode is on)"]),
           browserList.length > 0 ? browserPillsWrap : null,
@@ -3810,22 +3709,14 @@
       ])
     );
 
-    const submitBtn = els.addModalSubmit;
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.textContent = "Add Bookmark";
-    }
+    els.addModalSubmit.disabled = false;
+    els.addModalSubmit.textContent = "Add Bookmark";
 
     els.addForm.onsubmit = async (e) => {
       e.preventDefault();
-      if (!titleIn.value.trim() && !urlIn.value.trim()) {
-        showToast("Enter a title or URL", true);
-        return;
-      }
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = "Saving…";
-      }
+      if (!titleIn.value.trim() && !urlIn.value.trim()) { showToast("Enter a title or URL", true); return; }
+      els.addModalSubmit.disabled = true;
+      els.addModalSubmit.textContent = "Saving…";
       const body = {
         title: titleIn.value.trim(),
         url: urlIn.value.trim(),
@@ -3842,25 +3733,17 @@
         notes: notesEditor.getValue().trim() || undefined,
         nsfw: nsfwCheck.checked,
         browser: selectedBrowser || undefined,
-        flow: flowIn.value.trim() || undefined,
-        stack: stackIn.value.trim() || undefined,
       };
-      if (extraLinkIn.value.trim()) {
-        body.links = [{ url: extraLinkIn.value.trim() }];
-      }
-      if (pendingThumb && pendingThumb.type === "url") {
-        body.thumbnail = pendingThumb.url;
-      }
+      if (extraLinkIn.value.trim()) body.links = [{ url: extraLinkIn.value.trim() }];
+      if (pendingThumb && pendingThumb.type === "url") body.thumbnail = pendingThumb.url;
+
       const { data } = await api("/api/items", { method: "POST", body });
       if (data.ok) {
         if (pendingThumb && pendingThumb.type === "data_url" && data.id) {
-          const thumbRes = await api(`/api/items/${encodeURIComponent(data.id)}/thumbnail`, {
+          await api(`/api/items/${encodeURIComponent(data.id)}/thumbnail`, {
             method: "POST",
             body: { data_url: pendingThumb.data_url, filename: pendingThumb.filename },
           });
-          if (!thumbRes.data || !thumbRes.data.ok) {
-            showToast((thumbRes.data && thumbRes.data.error) || "Saved bookmark, but thumbnail upload failed", true);
-          }
         }
         try {
           localStorage.setItem("bookmarks-last-add-type", selectedType);
@@ -3870,10 +3753,8 @@
         showToast(data.status === "unchanged" ? `Already saved: ${data.title}` : `Saved "${data.title}"`);
         await reloadCatalog();
       } else {
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = "Add Bookmark";
-        }
+        els.addModalSubmit.disabled = false;
+        els.addModalSubmit.textContent = "Add Bookmark";
         showToast(data.error || "Could not add bookmark", true);
       }
     };
@@ -3888,36 +3769,51 @@
       document.removeEventListener("paste", window.__bookmarksAddPasteHandler);
       window.__bookmarksAddPasteHandler = null;
     }
-    if (els.addModalSubmit) {
-      els.addModalSubmit.disabled = false;
-      els.addModalSubmit.textContent = "Add Bookmark";
-    }
+    els.addModalSubmit.disabled = false;
+    els.addModalSubmit.textContent = "Add Bookmark";
     els.addModal.hidden = true;
     if (els.detailModal.hidden) document.body.style.overflow = "";
+  }
+
+  async function handlePrivateToggle() {
+    if (state.authBusy) return;
+    if (state.hidePrivate) {
+      if (!state.serverOnline) { showToast("Start Bookmarks server to authenticate and view private items", true); return; }
+      state.authBusy = true;
+      renderSidebar();
+      try {
+        const { data } = await api("/api/auth/private", { method: "POST", body: {} });
+        if (data && data.ok && data.authenticated) state.hidePrivate = false;
+        else showToast((data && data.error) || "Authentication cancelled", true);
+      } catch (err) {
+        showToast(`Authentication failed: ${err}`, true);
+      } finally {
+        state.authBusy = false;
+        render();
+      }
+      return;
+    }
+    state.hidePrivate = true;
+    if (state.modalItemId) {
+      const openItem = state.items.find((it) => it.id === state.modalItemId);
+      if (openItem && openItem.nsfw) closeModal();
+    }
+    if (state.folder && !getVisibleItems().some((it) => isInFolder(it.folder, state.folder))) state.folder = "";
+    render();
   }
 
   async function handleUndo() {
     if (!state.serverOnline) return;
     const { data } = await api("/api/undo", { method: "POST", body: {} });
-    if (data.ok) {
-      if (data.undo) state.undo = data.undo;
-      showToast(`Undone: ${data.label || "last change"}`);
-      await reloadCatalog();
-    } else {
-      showToast(data.error || "Nothing to undo", true);
-    }
+    if (data.ok) { if (data.undo) state.undo = data.undo; showToast(`Undone: ${data.label || "last change"}`); await reloadCatalog(); }
+    else showToast(data.error || "Nothing to undo", true);
   }
 
   async function handleRedo() {
     if (!state.serverOnline) return;
     const { data } = await api("/api/redo", { method: "POST", body: {} });
-    if (data.ok) {
-      if (data.undo) state.undo = data.undo;
-      showToast(`Redone: ${data.label || "undone change"}`);
-      await reloadCatalog();
-    } else {
-      showToast(data.error || "Nothing to redo", true);
-    }
+    if (data.ok) { if (data.undo) state.undo = data.undo; showToast(`Redone: ${data.label || "undone change"}`); await reloadCatalog(); }
+    else showToast(data.error || "Nothing to redo", true);
   }
 
   function deleteSelectedWithConfirm() {
@@ -3936,210 +3832,186 @@
   function applyThemeMode(mode) {
     const valid = THEME_ORDER.includes(mode) ? mode : "auto";
     state.themeMode = valid;
-    const effective = resolveEffectiveTheme(valid);
-    document.documentElement.setAttribute("data-theme", effective);
-
+    document.documentElement.setAttribute("data-theme", resolveEffectiveTheme(valid));
     els.themeIconAuto.hidden = valid !== "auto";
     els.themeIconLight.hidden = valid !== "light";
     els.themeIconDark.hidden = valid !== "dark";
     const label = valid.charAt(0).toUpperCase() + valid.slice(1);
     els.themeToggle.setAttribute("aria-label", `Theme mode: ${label}`);
-    els.themeToggle.title = `Theme: ${label} (click to cycle Auto / Light / Dark)`;
-    try {
-      localStorage.setItem("bookmarks-theme-mode", valid);
-    } catch {
-      // ignore
+    els.themeToggle.title = `Theme: ${label} (click to switch Auto / Light / Dark)`;
+    try { localStorage.setItem("bookmarks-theme-mode", valid); } catch {}
+    if (state.items.length > 0) {
+      drawHero();
+      renderSidebar();
+    }
+  }
+
+  let slimLockUntil = 0;
+
+  function setSlimHero(nextSlim) {
+    if (nextSlim === state.scrolledSlim) return;
+    state.scrolledSlim = nextSlim;
+    slimLockUntil = performance.now() + 240;
+    els.heroSticky.classList.toggle("is-slim", nextSlim);
+    els.hero.classList.toggle("is-slim", nextSlim);
+  }
+
+  function evaluateSlimHero({ fromScroll = false } = {}) {
+    if (fromScroll && performance.now() < slimLockUntil) return;
+    const scroller = els.mainScroll;
+    if (!scroller) return;
+    const top = scroller.scrollTop;
+    const overflow = scroller.scrollHeight - scroller.clientHeight;
+    if (!state.scrolledSlim) {
+      if (top > 56 && overflow > 150) {
+        setSlimHero(true);
+      }
+    } else if (overflow < 60) {
+      setSlimHero(false);
+      if (top > 0) scroller.scrollTop = 0;
+    } else if (top < 12) {
+      setSlimHero(false);
     }
   }
 
   function bindEvents() {
-    els.homeBtn.addEventListener("click", () => selectFolder(""));
+    els.homeBtn.addEventListener("click", () => selectFolder("", { keepFilters: false }));
     els.addBtn.addEventListener("click", openAddModal);
     els.addModalCancel.addEventListener("click", closeAddModal);
-    els.addModal.addEventListener("click", (e) => {
-      if (e.target === els.addModal) closeAddModal();
-    });
-    if (els.undoBtn) els.undoBtn.addEventListener("click", handleUndo);
-    if (els.redoBtn) els.redoBtn.addEventListener("click", handleRedo);
+    els.addModal.addEventListener("click", (e) => { if (e.target === els.addModal) closeAddModal(); });
+    els.undoBtn.addEventListener("click", handleUndo);
+    els.redoBtn.addEventListener("click", handleRedo);
 
-    if (els.shutdownBtn) {
-      els.shutdownBtn.addEventListener("click", async () => {
-        if (els.shutdownBtn.disabled) return;
-        els.shutdownBtn.disabled = true;
-        try {
-          const { data } = await api("/api/shutdown", { method: "POST", body: {} });
-          if (!data.ok) {
-            showToast(data.error || "Could not stop Bookmarks", true);
-            els.shutdownBtn.disabled = false;
-            return;
-          }
-          const overlay = h("div", { className: "server-stopped-overlay" }, [
+    // Inline folder description edit in hero (never visible on Home)
+    els.heroEditBtn.addEventListener("click", () => {
+      if (!state.folder || !state.serverOnline) return;
+      state.editingHeroDesc = true;
+      const root = rootFolderOf(state.folder);
+      const currentDesc = state.folderMeta?.[state.folder]?.description || (HERO_THEMES[root]?.desc || "");
+      els.heroDescInput.value = currentDesc;
+      drawHero();
+      els.heroDescInput.focus();
+      els.heroDescInput.select();
+    });
+    els.heroDescCancel.addEventListener("click", () => {
+      state.editingHeroDesc = false;
+      drawHero();
+    });
+    els.heroDescForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!state.folder || !state.serverOnline) return;
+      const desc = els.heroDescInput.value.trim();
+      const { data } = await api("/api/folders/meta", {
+        method: "POST",
+        body: { folder: state.folder, description: desc },
+      });
+      if (data && data.ok) {
+        state.folderMeta = data.folder_meta || state.folderMeta;
+        state.editingHeroDesc = false;
+        showToast("Folder description updated");
+        drawHero();
+      } else {
+        showToast((data && data.error) || "Could not save description", true);
+      }
+    });
+
+    // Server shutdown
+    els.shutdownBtn.addEventListener("click", async () => {
+      if (els.shutdownBtn.disabled) return;
+      els.shutdownBtn.disabled = true;
+      try {
+        const { data } = await api("/api/shutdown", { method: "POST", body: {} });
+        if (!data.ok) { showToast(data.error || "Could not stop Bookmarks", true); els.shutdownBtn.disabled = false; return; }
+        document.body.appendChild(
+          h("div", { className: "server-stopped-overlay" }, [
             h("div", { className: "server-stopped-card" }, [
               h("h2", {}, "Server Stopped Safely"),
               h("p", {}, "Bookmarks server has shut down. You can close this browser tab now."),
             ]),
-          ]);
-          document.body.appendChild(overlay);
-        } catch (err) {
-          showToast(`Could not stop Bookmarks: ${err}`, true);
-          els.shutdownBtn.disabled = false;
-        }
-      });
-    }
-
-    if (els.trashFab) {
-      els.trashFab.addEventListener("click", () => {
-        if (state.selectedIds.size === 0) {
-          showToast("Select items or drag them here to delete");
-          return;
-        }
-        deleteSelectedWithConfirm();
-      });
-      els.trashFab.addEventListener("dragover", (e) => {
-        if (!state.serverOnline) return;
-        if (state.draggingIds.length === 0 && !e.dataTransfer?.types?.includes("application/x-bookmarks-items")) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "move";
-        els.trashFab.classList.add("drop-target");
-      });
-      els.trashFab.addEventListener("dragleave", (e) => {
-        if (e.relatedTarget && els.trashFab.contains(e.relatedTarget)) return;
-        els.trashFab.classList.remove("drop-target");
-      });
-      els.trashFab.addEventListener("drop", (e) => {
-        if (!state.serverOnline) return;
-        e.preventDefault();
-        els.trashFab.classList.remove("drop-target");
-        els.statusBar.classList.remove("drag-active");
-        document.body.classList.remove("has-dragging");
-        const ids = parseDraggedIds(e);
-        state.draggingIds = [];
-        bulkRemoveItems(ids);
-      });
-    }
-
-    els.searchInput.addEventListener("input", () => {
-      state.query = els.searchInput.value;
-      render();
-    });
-
-    if (els.sortBtn) {
-      els.sortBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        toggleSortMenu();
-      });
-    }
-    document.addEventListener("click", (e) => {
-      if (els.sortWrap && els.sortMenu && !els.sortMenu.hidden && !els.sortWrap.contains(e.target)) {
-        closeSortMenu();
+          ])
+        );
+      } catch (err) {
+        showToast(`Could not stop Bookmarks: ${err}`, true);
+        els.shutdownBtn.disabled = false;
       }
     });
 
-    document.querySelectorAll(".seg-btn").forEach((btn) => {
-      btn.addEventListener("click", () => setView(btn.dataset.view));
+    // Trash FAB (click + drop)
+    els.trashFab.addEventListener("click", () => {
+      if (state.selectedIds.size === 0) { showToast("Select items or drag them here to delete"); return; }
+      deleteSelectedWithConfirm();
     });
-
-    els.blurToggle.addEventListener("click", async () => {
-      if (state.authBusy) return;
-      if (state.hidePrivate) {
-        if (!state.serverOnline) {
-          showToast("Start Bookmarks server to authenticate and view private items", true);
-          return;
-        }
-        state.authBusy = true;
-        els.blurToggle.disabled = true;
-        els.blurToggle.classList.add("is-authenticating");
-        try {
-          const { data } = await api("/api/auth/private", { method: "POST", body: {} });
-          if (data && data.ok && data.authenticated) {
-            state.hidePrivate = false;
-            render();
-          } else {
-            showToast((data && data.error) || "Authentication cancelled", true);
-          }
-        } catch (err) {
-          showToast(`Authentication failed: ${err}`, true);
-        } finally {
-          state.authBusy = false;
-          els.blurToggle.disabled = false;
-          els.blurToggle.classList.remove("is-authenticating");
-        }
-        return;
-      }
-
-      state.hidePrivate = true;
-      if (state.modalItemId) {
-        const openItem = state.items.find((it) => it.id === state.modalItemId);
-        if (openItem && openItem.nsfw) closeModal();
-      }
-      if (state.folder && !getVisibleItems().some((it) => isInFolder(it.folder, state.folder))) {
-        state.folder = "";
-      }
-      render();
-    });
-    els.blurToggle.addEventListener("dragover", (e) => {
+    els.trashFab.addEventListener("dragover", (e) => {
       if (!state.serverOnline) return;
       if (state.draggingIds.length === 0 && !e.dataTransfer?.types?.includes("application/x-bookmarks-items")) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
-      els.blurToggle.classList.add("drop-target");
+      els.trashFab.classList.add("drop-target");
     });
-    els.blurToggle.addEventListener("dragleave", (e) => {
-      if (e.relatedTarget && els.blurToggle.contains(e.relatedTarget)) return;
-      els.blurToggle.classList.remove("drop-target");
+    els.trashFab.addEventListener("dragleave", (e) => {
+      if (e.relatedTarget && els.trashFab.contains(e.relatedTarget)) return;
+      els.trashFab.classList.remove("drop-target");
     });
-    els.blurToggle.addEventListener("drop", async (e) => {
+    els.trashFab.addEventListener("drop", (e) => {
       if (!state.serverOnline) return;
       e.preventDefault();
-      els.blurToggle.classList.remove("drop-target");
-      const ids = parseDraggedIds(e);
-      state.draggingIds = [];
+      els.trashFab.classList.remove("drop-target");
       els.statusBar.classList.remove("drag-active");
       document.body.classList.remove("has-dragging");
-      if (ids.length === 0) return;
-      const makePrivate = state.hidePrivate;
-      const results = await Promise.all(
-        ids.map((id) => api(`/api/items/${encodeURIComponent(id)}`, { method: "PATCH", body: { nsfw: makePrivate } }))
-      );
-      const okCount = results.filter((r) => r.data && r.data.ok).length;
-      clearSelection({ silent: true });
-      if (okCount > 0) {
-        const label = makePrivate ? "private" : "non-private";
-        showToast(okCount === 1 ? `Marked item as ${label}` : `Marked ${okCount} items as ${label}`);
-        await reloadCatalog();
+      const ids = parseDraggedIds(e);
+      state.draggingIds = [];
+      bulkRemoveItems(ids);
+    });
+
+    els.searchInput.addEventListener("input", () => {
+      state.query = els.searchInput.value;
+      render();
+      const overflow = els.mainScroll.scrollHeight - els.mainScroll.clientHeight;
+      if (state.scrolledSlim && overflow < 150) {
+        setSlimHero(false);
+        els.mainScroll.scrollTop = 0;
       } else {
-        showToast("Could not update privacy setting", true);
+        evaluateSlimHero();
       }
+    });
+    els.sortBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleSortMenu(); });
+    document.addEventListener("click", (e) => {
+      if (!els.sortMenu.hidden && !els.sortWrap.contains(e.target)) closeSortMenu();
+    });
+
+    document.querySelectorAll("#viewSeg .hv-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setView(btn.dataset.view));
     });
 
     els.themeToggle.addEventListener("click", () => {
       const idx = THEME_ORDER.indexOf(state.themeMode);
       applyThemeMode(THEME_ORDER[(idx + 1) % THEME_ORDER.length]);
     });
-
-    if (els.zoomSlider) {
-      els.zoomSlider.addEventListener("input", () => applyCardZoom(els.zoomSlider.value));
-    }
-    if (els.zoomResetBtn) {
-      els.zoomResetBtn.addEventListener("click", () => applyCardZoom(1.2));
+    if (mqlDark && mqlDark.addEventListener) {
+      mqlDark.addEventListener("change", () => { if (state.themeMode === "auto") applyThemeMode("auto"); });
     }
 
-    // Option + Trackpad scroll zooming
+    els.zoomOutBtn.addEventListener("click", () => applyCardZoom(state.cardZoom - 0.1));
+    els.zoomInBtn.addEventListener("click", () => applyCardZoom(state.cardZoom + 0.1));
+    els.zoomResetBtn.addEventListener("click", () => applyCardZoom(1));
+
     window.addEventListener("wheel", (e) => {
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
       if (!els.detailModal.hidden || !els.addModal.hidden || state.view === "list") return;
       if (!e.deltaY) return;
       e.preventDefault();
-      const nextZoom = state.cardZoom - e.deltaY * 0.0025;
-      applyCardZoom(nextZoom, { persist: true, debouncePersist: true });
+      applyCardZoom(state.cardZoom - e.deltaY * 0.0025, { persist: true, debouncePersist: true });
     }, { passive: false });
 
-    if (mqlDark && mqlDark.addEventListener) {
-      mqlDark.addEventListener("change", () => {
-        if (state.themeMode === "auto") applyThemeMode("auto");
-      });
-    }
+    // Sticky full-span hero collapse on scroll (with hysteresis & short-content guard)
+    els.mainScroll.addEventListener("scroll", () => {
+      evaluateSlimHero({ fromScroll: true });
+    });
+    window.addEventListener("resize", () => {
+      evaluateSlimHero();
+    });
 
+    // Detail modal buttons
     els.modalClose.addEventListener("click", closeModal);
     els.modalPrev.addEventListener("click", () => stepModal(-1));
     els.modalNext.addEventListener("click", () => stepModal(1));
@@ -4170,24 +4042,20 @@
         showToast(data.error || "Refresh failed", true);
       }
     });
-    els.detailModal.addEventListener("click", (e) => {
-      if (e.target === els.detailModal) closeModal();
-    });
+    els.detailModal.addEventListener("click", (e) => { if (e.target === els.detailModal) closeModal(); });
 
+    // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
       const active = document.activeElement;
       const tag = (active?.tagName || "").toLowerCase();
       const inField = tag === "input" || tag === "textarea" || tag === "select" || Boolean(active?.isContentEditable);
 
-      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "n" && state.serverOnline) {
-        if (els.addModal.hidden) {
-          e.preventDefault();
-          openAddModal();
-        }
-        return;
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "n" && state.serverOnline && els.addModal.hidden) {
+        e.preventDefault(); openAddModal(); return;
       }
       if (e.key === "Escape") {
-        if (els.sortMenu && !els.sortMenu.hidden) closeSortMenu();
+        if (state.editingHeroDesc) { state.editingHeroDesc = false; drawHero(); }
+        else if (!els.sortMenu.hidden) closeSortMenu();
         else if (!els.addModal.hidden) closeAddModal();
         else if (!els.detailModal.hidden) closeModal();
         else if (state.selectedIds.size > 0) clearSelection();
@@ -4200,30 +4068,20 @@
       }
       if (!inField && els.detailModal.hidden && els.addModal.hidden) {
         if ((e.metaKey || e.altKey) && (e.key === "Backspace" || e.key === "Delete") && state.selectedIds.size > 0 && state.serverOnline) {
-          e.preventDefault();
-          deleteSelectedWithConfirm();
-          return;
+          e.preventDefault(); deleteSelectedWithConfirm(); return;
         }
-        if (e.key === "/") {
-          e.preventDefault();
-          els.searchInput.focus();
-        } else if (e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !e.altKey && state.serverOnline) {
-          e.preventDefault();
-          openAddModal();
+        if (e.key === "/") { e.preventDefault(); els.searchInput.focus(); return; }
+        if (e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !e.altKey && state.serverOnline) {
+          e.preventDefault(); openAddModal(); return;
         }
       }
       if (!inField && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z" && state.serverOnline) {
         e.preventDefault();
-        if (e.shiftKey) {
-          handleRedo();
-        } else {
-          handleUndo();
-        }
+        if (e.shiftKey) handleRedo(); else handleUndo();
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        els.searchInput.focus();
+        e.preventDefault(); els.searchInput.focus();
       }
     });
   }
@@ -4235,40 +4093,37 @@
         if (status === 200 && Array.isArray(data.items)) {
           state.serverOnline = true;
           state.items = data.items;
+          if (data.folder_meta && typeof data.folder_meta === "object") state.folderMeta = data.folder_meta;
           if (data.undo) state.undo = data.undo;
           if (Array.isArray(data.browsers)) state.browsers = data.browsers;
           return;
         }
-      } catch {
-        // Fallback below
-      }
+      } catch {}
       try {
         const res = await fetch("data/entries.json", { cache: "no-store" });
         if (res.ok) {
           const json = await res.json();
           if (Array.isArray(json.items)) {
             state.items = json.items;
+            if (json.folder_meta && typeof json.folder_meta === "object") state.folderMeta = json.folder_meta;
             return;
           }
         }
-      } catch {
-        // Fallback below
-      }
+      } catch {}
     }
     const fallback = window.__WISHLIST_CATALOG__;
     state.items = Array.isArray(fallback?.items) ? fallback.items : [];
+    state.folderMeta = fallback?.folder_meta && typeof fallback.folder_meta === "object" ? fallback.folder_meta : {};
   }
 
   async function init() {
     let savedMode = "auto";
-    let savedZoom = 1.2;
+    let savedZoom = 1;
     try {
       savedMode = localStorage.getItem("bookmarks-theme-mode") || "auto";
-      const z = localStorage.getItem("bookmarks-card-zoom");
+      const z = localStorage.getItem("bookmarks-card-zoom-v2");
       if (z !== null) savedZoom = Number(z);
-    } catch {
-      // ignore
-    }
+    } catch {}
     applyThemeMode(savedMode);
     applyCardZoom(savedZoom, { persist: false });
     bindEvents();

@@ -219,6 +219,7 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
             "ok": True,
             "version": int(cat.get("version") or manage.CATALOG_VERSION),
             "items": cat.get("items") or [],
+            "folder_meta": cat.get("folder_meta") or {},
             "undo": manage.get_undo_info(),
             "browsers": [{"id": b["id"], "label": b["label"]} for b in detect_installed_browsers()],
         }
@@ -341,8 +342,29 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                                 if x.get("kind"):
                                     l_argv += ["--kind", str(x["kind"]).strip()]
                                 manage.run_cli_capture(l_argv)
+                    if isinstance(body.get("progress"), dict) and body["progress"]:
+                        try:
+                            manage.update_item_progress(res["id"], body["progress"])
+                        except manage.CatalogError:
+                            pass
                     manage.push_undo_snapshot(f"Add '{res.get('title')}'", before_items)
                 self._send_json(200 if code == 0 else 400, {**res, "undo": manage.get_undo_info()})
+                return
+
+            # Update folder description metadata (for hero description editor)
+            if path == "/api/folders/meta":
+                folder = str(body.get("folder") or "").strip()
+                desc = str(body.get("description") or "")
+                res = manage.set_folder_description(folder, desc)
+                self._send_json(200, res)
+                return
+
+            # Update item progress (POST alias for convenience)
+            m = re.match(r"^/api/items/([^/]+)/progress$", path)
+            if m:
+                item_id = m.group(1)
+                res = manage.update_item_progress(item_id, body)
+                self._send_json(200 if res.get("ok") else 400, res)
                 return
 
             # Quick status update
@@ -586,6 +608,14 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
         assert body is not None
 
         try:
+            # Update item progress
+            m = re.match(r"^/api/items/([^/]+)/progress$", path)
+            if m:
+                item_id = m.group(1)
+                res = manage.update_item_progress(item_id, body)
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+
             # Edit status history entry
             m = re.match(r"^/api/items/([^/]+)/history/(\d+)$", path)
             if m:
@@ -662,6 +692,12 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                     argv.append("--refresh-thumbnail")
 
                 code, res = manage.run_cli_capture(argv)
+                if code == 0 and "progress" in body:
+                    prog_payload = body.get("progress")
+                    if prog_payload is None:
+                        manage.update_item_progress(item_id, {"clear": True})
+                    elif isinstance(prog_payload, dict):
+                        manage.update_item_progress(item_id, prog_payload)
                 self._send_json(200 if code == 0 else 400, {**res, "undo": manage.get_undo_info()})
                 return
 

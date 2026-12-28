@@ -4,162 +4,210 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Bookmarks</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c25e1e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23e97124'%3E%3Cpath d='M6 3h12a2 2 0 0 1 2 2v16l-8-4.5L4 21V5a2 2 0 0 1 2-2z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="topbar-left">
-        <button class="brand-btn" id="homeBtn" type="button" title="Bookmarks Home (All Items)">
-          <span class="brand-mark" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
+  <div class="app-shell" id="appShell">
+    <!-- UNIFIED LEFT SIDEBAR -->
+    <aside class="sb" id="sidebar" aria-label="Library navigation">
+      <div class="sb-top">
+        <button class="sb-brand" id="homeBtn" type="button" title="Bookmarks Home (All Items)">
+          <span class="sb-mark" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M6 3h12a2 2 0 0 1 2 2v16l-8-4.5L4 21V5a2 2 0 0 1 2-2z"/>
             </svg>
           </span>
-          <span class="brand-name">Bookmarks</span>
+          <span class="sb-brand-name">Bookmarks</span>
         </button>
       </div>
 
-      <div class="topbar-right">
-        <label class="search-box" aria-label="Search bookmarks">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"/>
-            <path d="M21 21l-4.35-4.35"/>
-          </svg>
-          <input id="searchInput" type="search" placeholder="Search..." autocomplete="off" spellcheck="false">
-          <kbd class="search-kbd" aria-hidden="true">/</kbd>
-        </label>
+      <div class="sb-scroll">
+        <nav class="sb-group" id="sbSmart" aria-label="Smart views"></nav>
 
-        <div class="sort-wrap" id="sortWrap">
-          <button class="icon-btn" id="sortBtn" type="button" title="Sort: Recent" aria-label="Sort entries" aria-haspopup="menu" aria-expanded="false">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 6h18"/>
-              <path d="M6 12h12"/>
-              <path d="M10 18h4"/>
-            </svg>
-          </button>
-          <div class="sort-menu" id="sortMenu" role="menu" aria-label="Sort options" hidden></div>
-        </div>
-
-        <div class="segmented" role="group" aria-label="View layout">
-          <button class="seg-btn active" type="button" data-view="drive" title="Folders &amp; files">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-            </svg>
-          </button>
-          <button class="seg-btn" type="button" data-view="shelves" title="Grouped shelves">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <rect x="3" y="4" width="18" height="5" rx="1.5"/>
-              <rect x="3" y="12" width="8" height="8" rx="1.5"/>
-              <rect x="13" y="12" width="8" height="8" rx="1.5"/>
-            </svg>
-          </button>
-          <button class="seg-btn" type="button" data-view="grid" title="Grid view">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <rect x="3" y="3" width="7" height="7" rx="1.5"/>
-              <rect x="14" y="3" width="7" height="7" rx="1.5"/>
-              <rect x="3" y="14" width="7" height="7" rx="1.5"/>
-              <rect x="14" y="14" width="7" height="7" rx="1.5"/>
-            </svg>
-          </button>
-          <button class="seg-btn" type="button" data-view="list" title="Compact list">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <path d="M8 6h13M8 12h13M8 18h13"/>
-              <circle cx="4" cy="6" r="1.2" fill="currentColor"/>
-              <circle cx="4" cy="12" r="1.2" fill="currentColor"/>
-              <circle cx="4" cy="18" r="1.2" fill="currentColor"/>
-            </svg>
-          </button>
-        </div>
-
-        <button class="icon-btn private-toggle is-private-hidden" id="blurToggle" type="button" title="Private items hidden — click to authenticate and show" aria-label="Show private items" hidden>
-          <svg id="eyeIconShown" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z"/>
-            <circle cx="12" cy="12" r="3"/>
-          </svg>
-          <svg id="eyeIconHidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.2 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/>
-            <path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3.8 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/>
-            <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>
-            <line x1="2" y1="2" x2="22" y2="22"/>
-          </svg>
-        </button>
-
-        <div class="undo-redo-group" role="group" aria-label="Undo and redo">
-          <button class="joined-icon-btn" id="undoBtn" type="button" title="Nothing to undo (⌘Z)" aria-label="Undo" disabled>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 7v6h6"/>
-              <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
-            </svg>
-          </button>
-          <button class="joined-icon-btn" id="redoBtn" type="button" title="Nothing to redo (⌘⇧Z)" aria-label="Redo" disabled>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 7v6h-6"/>
-              <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/>
-            </svg>
-          </button>
-        </div>
-
-        <button class="icon-btn theme-btn" id="themeToggle" type="button" aria-label="Theme mode: Auto" title="Theme: Auto (click to switch)">
-          <svg id="themeIconAuto" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9"/>
-            <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>
-          </svg>
-          <svg id="themeIconLight" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" hidden>
-            <circle cx="12" cy="12" r="4"/>
-            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
-          </svg>
-          <svg id="themeIconDark" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" hidden>
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-          </svg>
-        </button>
-
-        <button class="icon-btn shutdown-btn" id="shutdownBtn" type="button" title="Stop Bookmarks server" aria-label="Stop Bookmarks" hidden>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18.36 6.64a9 9 0 1 1-12.72 0"/>
-            <path d="M12 2v10"/>
-          </svg>
-        </button>
-      </div>
-    </div>
-  </header>
-
-  <main class="content" id="content">
-    <section class="page-head">
-      <div class="head-row">
-        <nav class="page-breadcrumbs" id="breadcrumbs" aria-label="Folder path"></nav>
-        <div class="head-actions">
-          <div class="zoom-control" id="zoomControl" title="Card size (Option + scroll to zoom, click % to reset)">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7"/>
-              <path d="M21 21l-4.35-4.35M11 8v6M8 11h6"/>
-            </svg>
-            <input id="zoomSlider" type="range" min="0.6" max="1.8" step="0.01" value="1.2" aria-label="Card size zoom">
-            <button class="zoom-label-btn" id="zoomResetBtn" type="button" title="Reset card size to 120%">120%</button>
+        <section class="sb-group sb-section-folders" aria-label="Folders">
+          <div class="sb-head">
+            <span>Folders</span>
+            <span class="sb-head-cnt" id="sbFolderCount">0</span>
           </div>
-        </div>
+          <div class="sb-folders-list" id="sbFolders"></div>
+        </section>
+
+        <section class="sb-group sb-section-tags" id="sbTagsSection" aria-label="Tags">
+          <div class="sb-head">
+            <span>Tags</span>
+            <span class="sb-head-cnt" id="sbTagCount">0</span>
+          </div>
+          <div class="sb-tags" id="sbTags"></div>
+        </section>
       </div>
 
-      <div class="status-bar" id="statusBar" aria-label="Status quick filters"></div>
-      <div class="counts-bar" id="countsBar" aria-label="Type filters"></div>
-      <div class="tags-bar" id="tagsBar" hidden></div>
+      <!-- Bottom utility bar: Power (left) + Theme (next) + Zoom pill (right) -->
+      <div class="sb-util" id="sbUtil">
+        <div class="sb-util-left">
+          <button class="u-circle power" id="shutdownBtn" type="button" title="Stop Bookmarks server" aria-label="Stop Bookmarks" hidden>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18.36 6.64a9 9 0 1 1-12.72 0"/>
+              <path d="M12 2v10"/>
+            </svg>
+          </button>
+          <button class="u-circle theme-btn" id="themeToggle" type="button" aria-label="Theme mode: Auto" title="Theme: Auto (click to switch Auto / Light / Dark)">
+            <svg id="themeIconAuto" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>
+            </svg>
+            <svg id="themeIconLight" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" hidden>
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+            </svg>
+            <svg id="themeIconDark" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" hidden>
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="zoom-pill" id="zoomControl" title="Card size 40%–200% (Option + scroll, click % to reset)">
+          <button class="z-btn" id="zoomOutBtn" type="button" aria-label="Zoom out">−</button>
+          <button class="z-pct" id="zoomResetBtn" type="button" title="Reset card size to 100%">100%</button>
+          <button class="z-btn" id="zoomInBtn" type="button" aria-label="Zoom in">+</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN SCROLLABLE AREA -->
+    <main class="main-scroll" id="mainScroll">
+      <div class="hero-sticky" id="heroSticky">
+        <section class="hero" id="hero">
+          <div class="hero-bg-wrap" aria-hidden="true">
+            <svg class="hero-bg" id="heroSvg" viewBox="0 0 920 180" preserveAspectRatio="xMidYMid slice"></svg>
+          </div>
+
+          <div class="hero-left">
+            <div class="hero-title-row" id="breadcrumbs">
+              <h1 class="hero-title" id="heroTitle">Home</h1>
+            </div>
+
+            <div class="hero-desc-row" id="heroDescRow">
+              <p class="hero-sub" id="heroDesc">Your curated collection, beautifully organised.</p>
+              <button class="hero-edit-btn" id="heroEditBtn" type="button" title="Edit folder description" aria-label="Edit folder description" hidden>
+                <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 20h9"/>
+                  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>
+                </svg>
+              </button>
+              <form class="hero-desc-form" id="heroDescForm" hidden>
+                <input class="hero-desc-input" id="heroDescInput" type="text" maxlength="240" placeholder="Short description for this folder…">
+                <button class="hero-desc-action primary" type="submit" title="Save description">Save</button>
+                <button class="hero-desc-action" id="heroDescCancel" type="button" title="Cancel">Cancel</button>
+              </form>
+            </div>
+
+            <div class="hero-controls">
+              <label class="hero-search" aria-label="Search bookmarks">
+                <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"/>
+                  <path d="M21 21l-4.3-4.3"/>
+                </svg>
+                <input id="searchInput" type="search" placeholder="Search bookmarks..." autocomplete="off" spellcheck="false">
+                <kbd class="hero-kbd" aria-hidden="true">/</kbd>
+              </label>
+
+              <div class="hero-view-seg" role="group" aria-label="View layout" id="viewSeg">
+                <button class="hv-btn active" type="button" data-view="drive" title="Folders &amp; files" aria-label="Folders and files view">
+                  <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                  </svg>
+                </button>
+                <button class="hv-btn" type="button" data-view="shelves" title="Grouped shelves" aria-label="Grouped shelves view">
+                  <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="5" rx="1.5"/>
+                    <rect x="3" y="12" width="8" height="8" rx="1.5"/>
+                    <rect x="13" y="12" width="8" height="8" rx="1.5"/>
+                  </svg>
+                </button>
+                <button class="hv-btn" type="button" data-view="grid" title="Grid view" aria-label="Grid view">
+                  <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+                    <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+                    <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+                    <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+                  </svg>
+                </button>
+                <button class="hv-btn" type="button" data-view="list" title="Compact list" aria-label="Compact list view">
+                  <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="M8 6h13M8 12h13M8 18h13"/>
+                    <circle cx="4" cy="6" r="1.15" fill="currentColor"/>
+                    <circle cx="4" cy="12" r="1.15" fill="currentColor"/>
+                    <circle cx="4" cy="18" r="1.15" fill="currentColor"/>
+                  </svg>
+                </button>
+              </div>
+
+              <div class="sort-wrap" id="sortWrap">
+                <button class="hero-sort-btn" id="sortBtn" type="button" title="Sort entries" aria-label="Sort entries" aria-haspopup="menu" aria-expanded="false">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="M3 6h18M6 12h12M10 18h4"/>
+                  </svg>
+                  <span id="sortLbl">Recent</span>
+                  <span class="sort-chev" aria-hidden="true">▾</span>
+                </button>
+                <div class="sort-menu" id="sortMenu" role="menu" aria-label="Sort options" hidden></div>
+              </div>
+
+              <div class="undo-pair" role="group" aria-label="Undo and redo">
+                <button class="u-btn" id="undoBtn" type="button" title="Nothing to undo (⌘Z)" aria-label="Undo" disabled>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 7v6h6"/>
+                    <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>
+                  </svg>
+                </button>
+                <button class="u-btn" id="redoBtn" type="button" title="Nothing to redo (⌘⇧Z)" aria-label="Redo" disabled>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 7v6h-6"/>
+                    <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-stat" id="heroStat">
+            <span class="hero-stat-ico" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M6 3h12a2 2 0 0 1 2 2v16l-8-4.5L4 21V5a2 2 0 0 1 2-2z"/>
+              </svg>
+            </span>
+            <div class="hero-stat-text">
+              <div class="hero-stat-num" id="statNum">0</div>
+              <div class="hero-stat-lbl" id="statLbl">Total Items</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="status-strip" id="statusBar" aria-label="Status quick filters"></div>
       <div class="active-filters" id="activeFilters" hidden></div>
-    </section>
 
-    <div id="catalogContainer" class="catalog-container"></div>
+      <div id="catalogContainer" class="catalog-container"></div>
 
-    <footer class="page-footer">
-      <span id="footerStats">0 items</span>
-      <span class="footer-sep">·</span>
-      <span id="footerMode">Local catalog</span>
-    </footer>
-  </main>
+      <footer class="page-footer">
+        <span id="footerStats">0 items</span>
+        <span class="footer-sep">·</span>
+        <span id="footerMode">Local catalog</span>
+      </footer>
+    </main>
+  </div>
 
-  <!-- Floating bottom-right action pills -->
+  <!-- Floating bottom-right action dock: + Add, then circular red Trash right next to it -->
   <div class="fab-dock" id="fabDock">
+    <button class="fab-btn fab-add" id="addBtn" type="button" title="Add bookmark (N / Ctrl+N)">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 5v14M5 12h14"/>
+      </svg>
+      <span>Add</span>
+    </button>
     <button class="fab-btn fab-trash" id="trashFab" type="button" title="Drag items here or select items to delete (⌘⌫ / ⌥⌫)" aria-label="Trash selected items" hidden>
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3 6h18"/>
         <path d="M8 6V4h8v2"/>
         <path d="M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/>
@@ -167,12 +215,6 @@
         <path d="M14 11v6"/>
       </svg>
       <span class="fab-count" id="trashFabCount" hidden>0</span>
-    </button>
-    <button class="fab-btn fab-add" id="addBtn" type="button" title="Add bookmark (Ctrl+N)">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-        <path d="M12 5v14M5 12h14"/>
-      </svg>
-      <span>Add</span>
     </button>
   </div>
 
@@ -195,7 +237,7 @@
         </div>
         <div class="modal-nav-group" id="modalTopRight">
           <button class="pill-btn" id="modalZoomBtn" type="button" hidden>Zoom diagram</button>
-          <button class="pill-btn" id="modalRefreshBtn" type="button" title="Refresh rating, description &amp; metadata">Refresh</button>
+          <button class="pill-btn" id="modalRefreshBtn" type="button" title="Refresh rating, duration, seasons, description &amp; metadata">Refresh</button>
           <button class="pill-btn" id="modalEditBtn" type="button">Edit</button>
           <button class="icon-btn" id="modalClose" type="button" aria-label="Close details" title="Close (Esc)">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
