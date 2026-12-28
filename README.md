@@ -8,7 +8,7 @@
 
 ## Get started
 
-Bookmarks runs on macOS. You’ll need Python 3 and, for the on-device AI features, a Mac and macOS version that support Apple Intelligence and Foundation Models.
+Bookmarks runs on macOS. You’ll need Python 3 (and `swiftc` from Xcode Command Line Tools if you want to rebuild the native Touch ID authentication helper for revealing private items).
 
 1. Open Terminal in this project folder.
 2. Start Bookmarks:
@@ -40,38 +40,32 @@ Folders and tags make a flexible filing system. Search, sort, filter by status o
 
 ### Private items
 
-Mark an item **Private** while editing it. The eye control hides or reveals private items in the interface. This is a visual hide/show feature for shoulder-surfing; it does not encrypt items or protect them from someone who can access the app’s files or browser.
-
-### Ask Bookmarks
-
-Use the prompt bar at the bottom (press **⌘J**) for everyday commands in plain language. It understands tasks such as adding an item, recording that you watched or read something, refreshing details, moving items, filtering, or organizing folders. In an item’s detail view, the prompt can work with that item; on the main view, it uses the current browsing context. Destructive bulk actions ask for confirmation and can be undone.
-
-The model button lets you choose an available AI provider. Apple Intelligence runs on-device on supported Macs. Other providers appear only when their integrations are configured and may process prompts remotely; check the selected provider before sending anything you consider private. Bookmarks remains usable for browsing and manual editing without AI.
+Mark an item **Private** while editing it. The eye control hides or reveals private items in the interface, prompting for macOS Touch ID (or your system login password) when revealing them. This is a UI visibility gate; it does not encrypt items on disk or protect them from someone with direct file access.
 
 ## Device and network notes
 
 - The server binds to **localhost**, so Bookmarks is intended for the computer running it; it is not a shared multi-device or hosted service.
 - CRUD and the library UI run locally. Metadata and poster lookups need an internet connection, and some titles may have no match. Refresh is available when you want to retry.
-- Apple’s on-device model requires compatible Apple hardware, software, language, and regional availability. Without it, the AI control may be unavailable; manual catalog features still work.
-- The interface can open in a browser, but the bundled launcher and native AI bridge target macOS. There is no mobile app or cross-device sync layer.
+- The interface opens in a browser, and the bundled launcher and native Touch ID helper target macOS. There is no mobile app or cross-device sync layer.
 
 ## Handy keys
 
 | Key | Action |
 | --- | --- |
 | `/` or `⌘K` | Focus search |
-| `⌘J` | Focus Ask Bookmarks |
-| `N` | Add an item |
+| `Ctrl+N` or `N` | Add an item |
+| `⌘⌫` / `⌥⌫` | Delete selected items (undoable) |
+| `Option + Scroll` | Adjust card zoom level |
 | `←` / `→` | Previous or next item in details |
-| `Esc` | Close a dialog or dismiss an AI reply |
+| `Esc` | Close a dialog, menu, or selection |
 
 ## For development
 
-Run the local server directly with `.venv/bin/python main.py`. To rebuild the native Apple Intelligence bridge when needed:
+Run the local server directly with `.venv/bin/python main.py`. To rebuild the native Touch ID authentication helper when needed:
 
 ```bash
 mkdir -p bin
-swiftc -O -module-cache-path /tmp/swift-module-cache -parse-as-library tools/bookmarks_ai.swift -o bin/bookmarks-ai
+swiftc -O -module-cache-path /tmp/swift-module-cache tools/bookmarks_auth.swift -o bin/bookmarks-auth
 ```
 
 Optional project checks:

@@ -54,7 +54,6 @@ CATALOG_JS_PATH = DATA_DIR / "catalog.js"
 THUMBNAILS_DIR = STORAGE_DIR / "assets" / "thumbnails"
 PRIVATE_THUMBNAILS_DIR = THUMBNAILS_DIR / ".private"
 UNDO_DIR = DATA_DIR / "undo"
-AI_BIN_PATH = ROOT_DIR / "bin" / "bookmarks-ai"
 MAX_UNDO_SNAPSHOTS = 10
 CATALOG_VERSION = 2
 CATALOG_LOCK = threading.RLock()
@@ -851,39 +850,6 @@ def needs_summary_briefing(text: str, max_len: int = 360) -> bool:
     return False
 
 
-def brief_summary_with_ai(
-    text: str,
-    title: str = "",
-    max_len: int = 320,
-    use_ai: bool = True,
-) -> str:
-    """Summarize overly long or abrupt text via macOS on-device FoundationModels, with clean fallback."""
-    cleaned_full = re.sub(r"([a-z0-9\)])\.([A-Z][a-z])", r"\1. \2", strip_html(text or ""))
-    cleaned_full = re.sub(r"\s+", " ", cleaned_full).strip()
-    if not cleaned_full:
-        return ""
-    if len(cleaned_full) <= max_len and not needs_summary_briefing(cleaned_full, max_len):
-        return cleaned_full
-    if use_ai and os.environ.get("BOOKMARKS_DISABLE_AI") != "1" and AI_BIN_PATH.exists():
-        try:
-            payload = json.dumps({"title": title, "text": cleaned_full[:2400], "max_chars": max_len})
-            proc = subprocess.run(
-                [str(AI_BIN_PATH), "brief"],
-                input=payload,
-                capture_output=True,
-                text=True,
-                timeout=12,
-            )
-            if proc.returncode == 0 and proc.stdout.strip():
-                data = json.loads(proc.stdout.strip())
-                ai_sum = str(data.get("summary") or "").strip().strip('"')
-                if ai_sum and len(ai_sum) >= 24:
-                    return clean_summary(ai_sum, max_len=max_len + 60)
-        except Exception:
-            pass
-    return clean_summary(cleaned_full, max_len=max_len)
-
-
 def slugify(text: str, max_len: int = 44) -> str:
     normalized = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
     slug = re.sub(r"[^a-z0-9]+", "-", normalized.lower()).strip("-")
@@ -1356,8 +1322,11 @@ def _undo_index_path() -> Path:
     return UNDO_DIR / "stack.json"
 
 
-def _load_undo_stack() -> List[Dict[str, Any]]:
-    idx_path = _undo_index_path()
+def _redo_index_path() -> Path:
+    return UNDO_DIR / "redo_stack.json"
+
+
+def _load_snapshot_stack(idx_path: Path) -> List[Dict[str, Any]]:
     if not idx_path.exists():
         return []
     try:
@@ -1367,96 +1336,204 @@ def _load_undo_stack() -> List[Dict[str, Any]]:
         return []
 
 
-def _save_undo_stack(stack: List[Dict[str, Any]]) -> None:
+def _save_snapshot_stack(idx_path: Path, stack: List[Dict[str, Any]]) -> None:
     UNDO_DIR.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(_undo_index_path(), json.dumps(stack, ensure_ascii=False, indent=2) + "\n")
+    atomic_write_text(idx_path, json.dumps(stack, ensure_ascii=False, indent=2) + "\n")
+
+
+def _load_undo_stack() -> List[Dict[str, Any]]:
+    return _load_snapshot_stack(_undo_index_path())
+
+
+def _save_undo_stack(stack: List[Dict[str, Any]]) -> None:
+    _save_snapshot_stack(_undo_index_path(), stack)
+
+
+def _load_redo_stack() -> List[Dict[str, Any]]:
+    return _load_snapshot_stack(_redo_index_path())
+
+
+def _save_redo_stack(stack: List[Dict[str, Any]]) -> None:
+    _save_snapshot_stack(_redo_index_path(), stack)
+
+
+def _delete_stack_entry_files(entry: Dict[str, Any]) -> None:
+    thumbs_dir = UNDO_DIR / "thumbs"
+    old_snap = UNDO_DIR / str(entry.get("snapshot") or "")
+    if old_snap.exists():
+        old_snap.unlink()
+    for t in entry.get("thumbs") or []:
+        tp = thumbs_dir / str(t.get("bak") or "")
+        if tp.exists():
+            tp.unlink()
+
+
+def _clear_redo_stack() -> None:
+    stack = _load_redo_stack()
+    if not stack:
+        return
+    for old in stack:
+        _delete_stack_entry_files(old)
+    _save_redo_stack([])
+
+
+def _collect_diff_thumbs(items_to_backup: List[Dict[str, Any]], items_after: List[Dict[str, Any]]) -> List[str]:
+    after_thumbs = {
+        str(it.get("thumbnail") or "")
+        for it in items_after
+        if it.get("thumbnail") and not str(it.get("thumbnail")).startswith(("http://", "https://"))
+    }
+    needed: List[str] = []
+    seen = set()
+    for it in items_to_backup:
+        rel = str(it.get("thumbnail") or "")
+        if not rel or rel.startswith(("http://", "https://")) or rel in after_thumbs or rel in seen:
+            continue
+        if resolve_storage_path(rel).exists():
+            needed.append(rel)
+            seen.add(rel)
+    return needed
+
+
+def _write_stack_entry(
+    idx_path: Path,
+    prefix: str,
+    label: str,
+    items: List[Dict[str, Any]],
+    backup_thumbs: Optional[Sequence[str]] = None,
+) -> None:
+    UNDO_DIR.mkdir(parents=True, exist_ok=True)
+    thumbs_dir = UNDO_DIR / "thumbs"
+    thumbs_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().astimezone().strftime("%Y%m%d%H%M%S%f")
+    snap_name = f"{prefix}-{stamp}.json"
+    snap_path = UNDO_DIR / snap_name
+    payload = {"version": CATALOG_VERSION, "items": items}
+    atomic_write_text(snap_path, json.dumps(payload, ensure_ascii=False))
+
+    saved_thumbs: List[Dict[str, str]] = []
+    for rel in backup_thumbs or []:
+        if not rel or rel.startswith(("http://", "https://")):
+            continue
+        src = resolve_storage_path(rel)
+        if src.exists() and THUMBNAILS_DIR.resolve() in src.parents:
+            bak_name = f"{prefix}-{stamp}-{src.name}"
+            shutil.copy2(src, thumbs_dir / bak_name)
+            saved_thumbs.append({"rel": rel, "bak": bak_name})
+
+    stack = _load_snapshot_stack(idx_path)
+    stack.append({"id": stamp, "label": label, "at": now_iso(), "snapshot": snap_name, "thumbs": saved_thumbs})
+    while len(stack) > MAX_UNDO_SNAPSHOTS:
+        old = stack.pop(0)
+        _delete_stack_entry_files(old)
+    _save_snapshot_stack(idx_path, stack)
+
+
+def _restore_stack_entry(entry: Dict[str, Any]) -> Tuple[Optional[List[Dict[str, Any]]], int, Optional[str]]:
+    snap_path = UNDO_DIR / str(entry.get("snapshot") or "")
+    if not snap_path.exists():
+        return None, CATALOG_VERSION, "Snapshot missing."
+    data = json.loads(snap_path.read_text(encoding="utf-8"))
+    thumbs_dir = UNDO_DIR / "thumbs"
+    for t in entry.get("thumbs") or []:
+        rel = str(t.get("rel") or "")
+        bak = thumbs_dir / str(t.get("bak") or "")
+        if rel and bak.exists():
+            dest = resolve_storage_path(rel)
+            if THUMBNAILS_DIR.resolve() in dest.parents:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(bak, dest)
+            bak.unlink()
+    snap_path.unlink()
+    restored_items = data.get("items") or []
+    # If restoring reverses a privacy toggle, move the thumbnail file back to match the restored path.
+    for it in restored_items:
+        rel = str(it.get("thumbnail") or "")
+        if not rel or rel.startswith(("http://", "https://")):
+            continue
+        target = resolve_storage_path(rel)
+        if target.exists() or THUMBNAILS_DIR.resolve() not in target.parents:
+            continue
+        alt_dir = THUMBNAILS_DIR if target.parent.resolve() == PRIVATE_THUMBNAILS_DIR.resolve() else PRIVATE_THUMBNAILS_DIR
+        alt_path = alt_dir / target.name
+        if alt_path.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(alt_path), str(target))
+    return restored_items, int(data.get("version") or CATALOG_VERSION), None
 
 
 def push_undo_snapshot(label: str, items: List[Dict[str, Any]], backup_thumbs: Optional[Sequence[str]] = None) -> None:
     """Save a lightweight snapshot (plus optional deleted thumbnails) so destructive edits can be undone."""
     with catalog_file_lock():
-        UNDO_DIR.mkdir(parents=True, exist_ok=True)
-        thumbs_dir = UNDO_DIR / "thumbs"
-        thumbs_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now().astimezone().strftime("%Y%m%d%H%M%S%f")
-        snap_name = f"snap-{stamp}.json"
-        snap_path = UNDO_DIR / snap_name
-        payload = {"version": CATALOG_VERSION, "items": items}
-        atomic_write_text(snap_path, json.dumps(payload, ensure_ascii=False))
-
-        saved_thumbs: List[Dict[str, str]] = []
-        for rel in backup_thumbs or []:
-            if not rel or rel.startswith(("http://", "https://")):
-                continue
-            src = resolve_storage_path(rel)
-            if src.exists() and THUMBNAILS_DIR.resolve() in src.parents:
-                bak_name = f"{stamp}-{src.name}"
-                shutil.copy2(src, thumbs_dir / bak_name)
-                saved_thumbs.append({"rel": rel, "bak": bak_name})
-
-        stack = _load_undo_stack()
-        stack.append({"id": stamp, "label": label, "at": now_iso(), "snapshot": snap_name, "thumbs": saved_thumbs})
-        while len(stack) > MAX_UNDO_SNAPSHOTS:
-            old = stack.pop(0)
-            old_snap = UNDO_DIR / str(old.get("snapshot") or "")
-            if old_snap.exists():
-                old_snap.unlink()
-            for t in old.get("thumbs") or []:
-                tp = thumbs_dir / str(t.get("bak") or "")
-                if tp.exists():
-                    tp.unlink()
-        _save_undo_stack(stack)
+        _write_stack_entry(_undo_index_path(), "snap", label, items, backup_thumbs=backup_thumbs)
+        _clear_redo_stack()
 
 
 def get_undo_info() -> Dict[str, Any]:
-    stack = _load_undo_stack()
-    if not stack:
-        return {"available": False, "count": 0, "latest": None}
-    latest = stack[-1]
-    return {"available": True, "count": len(stack), "latest": {"id": latest.get("id"), "label": latest.get("label"), "at": latest.get("at")}}
+    undo_stack = _load_undo_stack()
+    redo_stack = _load_redo_stack()
+    latest_undo = undo_stack[-1] if undo_stack else None
+    latest_redo = redo_stack[-1] if redo_stack else None
+    return {
+        "available": bool(latest_undo),
+        "count": len(undo_stack),
+        "latest": {"id": latest_undo.get("id"), "label": latest_undo.get("label"), "at": latest_undo.get("at")} if latest_undo else None,
+        "redo": {
+            "available": bool(latest_redo),
+            "count": len(redo_stack),
+            "latest": {"id": latest_redo.get("id"), "label": latest_redo.get("label"), "at": latest_redo.get("at")} if latest_redo else None,
+        },
+    }
 
 
 def undo_last_action() -> Dict[str, Any]:
     with catalog_file_lock():
         stack = _load_undo_stack()
         if not stack:
-            return {"ok": False, "status": "empty", "error": "Nothing to undo."}
+            return {"ok": False, "status": "empty", "error": "Nothing to undo.", "undo": get_undo_info()}
         entry = stack.pop()
+        _save_undo_stack(stack)
         snap_path = UNDO_DIR / str(entry.get("snapshot") or "")
         if not snap_path.exists():
-            _save_undo_stack(stack)
-            return {"ok": False, "status": "error", "error": "Undo snapshot missing."}
-        data = json.loads(snap_path.read_text(encoding="utf-8"))
-        thumbs_dir = UNDO_DIR / "thumbs"
-        for t in entry.get("thumbs") or []:
-            rel = str(t.get("rel") or "")
-            bak = thumbs_dir / str(t.get("bak") or "")
-            if rel and bak.exists():
-                dest = resolve_storage_path(rel)
-                if THUMBNAILS_DIR.resolve() in dest.parents:
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(bak, dest)
-                bak.unlink()
-        snap_path.unlink()
-        _save_undo_stack(stack)
-        restored_items = data.get("items") or []
-        # If an undo reverses a privacy toggle, move the thumbnail file back to match the restored path.
-        for it in restored_items:
-            rel = str(it.get("thumbnail") or "")
-            if not rel or rel.startswith(("http://", "https://")):
-                continue
-            target = resolve_storage_path(rel)
-            if target.exists() or THUMBNAILS_DIR.resolve() not in target.parents:
-                continue
-            alt_dir = THUMBNAILS_DIR if target.parent.resolve() == PRIVATE_THUMBNAILS_DIR.resolve() else PRIVATE_THUMBNAILS_DIR
-            alt_path = alt_dir / target.name
-            if alt_path.exists():
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(alt_path), str(target))
-        save_catalog(restored_items, version=int(data.get("version") or CATALOG_VERSION))
+            return {"ok": False, "status": "error", "error": "Undo snapshot missing.", "undo": get_undo_info()}
+        target_items = json.loads(snap_path.read_text(encoding="utf-8")).get("items") or []
+        current_items = load_catalog()["items"]
+        redo_thumbs = _collect_diff_thumbs(current_items, target_items)
+        _write_stack_entry(_redo_index_path(), "redo", str(entry.get("label") or ""), current_items, backup_thumbs=redo_thumbs)
+        restored_items, version, err = _restore_stack_entry(entry)
+        if err or restored_items is None:
+            return {"ok": False, "status": "error", "error": err or "Undo snapshot missing.", "undo": get_undo_info()}
+        save_catalog(restored_items, version=version)
         return {
             "ok": True,
             "status": "undone",
+            "label": entry.get("label", ""),
+            "item_count": len(restored_items),
+            "undo": get_undo_info(),
+        }
+
+
+def redo_last_action() -> Dict[str, Any]:
+    with catalog_file_lock():
+        stack = _load_redo_stack()
+        if not stack:
+            return {"ok": False, "status": "empty", "error": "Nothing to redo.", "undo": get_undo_info()}
+        entry = stack.pop()
+        _save_redo_stack(stack)
+        snap_path = UNDO_DIR / str(entry.get("snapshot") or "")
+        if not snap_path.exists():
+            return {"ok": False, "status": "error", "error": "Redo snapshot missing.", "undo": get_undo_info()}
+        target_items = json.loads(snap_path.read_text(encoding="utf-8")).get("items") or []
+        current_items = load_catalog()["items"]
+        undo_thumbs = _collect_diff_thumbs(current_items, target_items)
+        _write_stack_entry(_undo_index_path(), "snap", str(entry.get("label") or ""), current_items, backup_thumbs=undo_thumbs)
+        restored_items, version, err = _restore_stack_entry(entry)
+        if err or restored_items is None:
+            return {"ok": False, "status": "error", "error": err or "Redo snapshot missing.", "undo": get_undo_info()}
+        save_catalog(restored_items, version=version)
+        return {
+            "ok": True,
+            "status": "redone",
             "label": entry.get("label", ""),
             "item_count": len(restored_items),
             "undo": get_undo_info(),
@@ -3968,9 +4045,8 @@ def cmd_add(args: argparse.Namespace) -> int:
     ts = now_iso()
     added_ts = parse_flexible_date(getattr(args, "added_at", None) or getattr(args, "date", None)) if (getattr(args, "added_at", None) or getattr(args, "date", None)) else ts
     status_ts = parse_flexible_date(getattr(args, "status_date", None) or getattr(args, "date", None)) if (getattr(args, "status_date", None) or getattr(args, "date", None)) else added_ts
-    use_ai = not bool(getattr(args, "no_ai", False))
     raw_summary = (args.summary or enriched.get("summary") or "").strip()
-    final_summary = raw_summary if args.summary else brief_summary_with_ai(raw_summary, title=final_title, max_len=320, use_ai=use_ai)
+    final_summary = raw_summary if args.summary else clean_summary(raw_summary, max_len=320)
     init_links: List[Dict[str, str]] = []
     for raw_lnk in getattr(args, "add_link", None) or []:
         lnk = normalize_custom_link(raw_lnk)
@@ -4563,17 +4639,13 @@ def cmd_refresh(args: argparse.Namespace) -> int:
                 warnings.append("No online metadata match found.")
             else:
                 enriched = info
-                use_ai = not bool(getattr(args, "no_ai", False))
                 for field in ("rating", "meta", "summary", "year", "external_id"):
                     val = info.get(field)
                     if field == "external_id" and it.get("external_id"):
                         continue
                     if field == "summary" and val:
                         cur_sum = str(it.get("summary") or "")
-                        if needs_summary_briefing(val, 320):
-                            val = brief_summary_with_ai(str(val), title=it["title"], max_len=320, use_ai=use_ai)
-                        else:
-                            val = clean_summary(str(val), max_len=320)
+                        val = clean_summary(str(val), max_len=320)
                         if cur_sum and not needs_summary_briefing(cur_sum, 360) and val and cur_sum.startswith(val[:40]):
                             # Keep existing clean summary if already matching the start cleanly
                             if len(cur_sum) <= 360 and cur_sum[-1] in ".!?\"')":
@@ -4608,12 +4680,11 @@ def cmd_refresh(args: argparse.Namespace) -> int:
                     slug_fallback = _title_from_url_fallback(it["url"])
                     if normalize_title_key(it.get("title", "")) == normalize_title_key(slug_fallback):
                         _apply_change("title", preview["title"])
-                use_ai = not bool(getattr(args, "no_ai", False))
                 for field in ("summary", "meta"):
                     if preview.get(field):
                         val = preview[field]
                         if field == "summary":
-                            val = brief_summary_with_ai(str(val), title=it["title"], max_len=320, use_ai=use_ai) if needs_summary_briefing(str(val), 320) else clean_summary(str(val), max_len=320)
+                            val = clean_summary(str(val), max_len=320)
                         _apply_change(field, val)
                 if preview.get("tags"):
                     merged_tags = list(it.get("tags") or [])
@@ -5279,6 +5350,12 @@ def cmd_undo(_args: argparse.Namespace) -> int:
     return 0 if res.get("ok") else 1
 
 
+def cmd_redo(_args: argparse.Namespace) -> int:
+    res = redo_last_action()
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0 if res.get("ok") else 1
+
+
 def remove_items_by_ids(item_ids: Sequence[str], *, keep_empty_parent: bool = False) -> Dict[str, Any]:
     """Programmatically remove one or more entries with a single undo snapshot."""
     ensure_catalog_files()
@@ -5455,7 +5532,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--status-note", help="Optional note for the initial status history entry.")
     p_add.add_argument("--added-at", help="Specific date when item was added.")
     p_add.add_argument("--add-link", action="append", help="Attach a custom watch/purchase/extra URL (auto-shortened label).")
-    p_add.add_argument("--no-ai", action="store_true", help="Disable on-device LLM summary briefing.")
     p_add.add_argument("--year", type=int, help="Release year (for movies/series/anime).")
     p_add.add_argument("--rating", type=float, help="Personal or reference rating (0-10).")
     p_add.add_argument("--meta", help="Short metadata string, e.g. '2h 44m · Sci-Fi' or '12 eps · Studio'.")
@@ -5499,7 +5575,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_edit.add_argument("--added-at", help="Update added date (YYYY-MM-DD or flexible date).")
     p_edit.add_argument("--add-link", action="append", help="Add a custom link URL (label auto-shortened).")
     p_edit.add_argument("--remove-link", action="append", help="Remove custom link(s) matching label or URL fragment.")
-    p_edit.add_argument("--no-ai", action="store_true", help="Disable on-device LLM summary briefing.")
     p_edit.add_argument("--year", type=int)
     p_edit.add_argument("--clear-year", action="store_true")
     p_edit.add_argument("--rating", type=float)
@@ -5584,7 +5659,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_r.add_argument("--year", type=int, help="Optional year to disambiguate duplicate titles.")
     p_r.add_argument("--stale-days", type=float, help="Only refresh entries not updated in this many days.")
     p_r.add_argument("--ids", action="append", help="Refresh only specific item ID(s).")
-    p_r.add_argument("--no-ai", action="store_true", help="Disable on-device LLM summary briefing.")
     p_r.add_argument("--thumbnails", action="store_true", help="Also re-download existing valid thumbnails/posters.")
     p_r.add_argument("--screenshot", dest="screenshot", action="store_true", default=True)
     p_r.add_argument("--no-screenshot", dest="screenshot", action="store_false")
@@ -5644,6 +5718,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_undo = sub.add_parser("undo", help="Undo the most recent catalog mutation.")
     p_undo.set_defaults(func=cmd_undo)
+
+    p_redo = sub.add_parser("redo", help="Redo the most recently undone catalog mutation.")
+    p_redo.set_defaults(func=cmd_redo)
 
     p_build = sub.add_parser("build", help="Rebuild data/catalog.js from data/entries.json.")
     p_build.set_defaults(func=cmd_build)

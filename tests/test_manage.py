@@ -14,7 +14,6 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import assistant
 import main as server_mod
 import manage
 
@@ -23,8 +22,6 @@ class ManageV2Tests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.tmp_root = Path(self.tmp.name)
-        self.orig_env = os.environ.get("BOOKMARKS_DISABLE_AI")
-        os.environ["BOOKMARKS_DISABLE_AI"] = "1"
         self.orig_paths = (
             manage.ROOT_DIR,
             manage.STORAGE_DIR,
@@ -55,10 +52,6 @@ class ManageV2Tests(unittest.TestCase):
             manage.PRIVATE_THUMBNAILS_DIR,
             manage.UNDO_DIR,
         ) = self.orig_paths
-        if self.orig_env is None:
-            os.environ.pop("BOOKMARKS_DISABLE_AI", None)
-        else:
-            os.environ["BOOKMARKS_DISABLE_AI"] = self.orig_env
         self.tmp.cleanup()
 
     def run_cli(self, argv):
@@ -345,118 +338,34 @@ class ManageV2Tests(unittest.TestCase):
         self.assertEqual(by_id["v1"]["folder"], "Videos/Tech")
         self.assertEqual(by_id["v1"]["status"], "bookmarked")
 
-    def test_assistant_context_scoping_and_bulk_delete_confirmation(self):
-        _, yt1 = self.run_cli(["add", "--url", "https://www.youtube.com/watch?v=aaaa1111111", "--title", "YT One", "--no-fetch"])
-        _, yt2 = self.run_cli(["add", "--url", "https://www.youtube.com/watch?v=bbbb2222222", "--title", "YT Two", "--no-fetch"])
-        _, mv1 = self.run_cli(["add", "--type", "movie", "--title", "Hidden Figures", "--year", "2016", "--no-fetch"])
+    def test_undo_and_redo_round_trip(self):
+        _, mv1 = self.run_cli(["add", "--type", "movie", "--title", "Dune", "--year", "2021", "--no-fetch"])
+        _, mv2 = self.run_cli(["add", "--type", "movie", "--title", "Arrival", "--year", "2016", "--no-fetch"])
 
-        # Filtered YouTube videos + "remove these" -> confirmation gate ONLY for yt1, yt2 (keeps mv1!)
-        res = assistant.execute_prompt(
-            "remove these",
-            context={"tag_filter": "youtube", "visible_ids": [yt1["id"], yt2["id"]]},
-        )
-        self.assertEqual(res["status"], "confirm_required")
-        self.assertEqual(res["count"], 2)
-        res_confirm = assistant.execute_prompt("", confirm_token=res["confirm_token"])
-        self.assertEqual(res_confirm["status"], "executed")
-        _, left = self.run_cli(["list", "--json"])
-        self.assertEqual([i["id"] for i in left], [mv1["id"]])
+        rem = manage.remove_items_by_ids([mv1["id"]])
+        self.assertTrue(rem["ok"])
+        self.assertTrue(rem["undo"]["available"])
+        self.assertFalse(rem["undo"]["redo"]["available"])
+        self.assertEqual([i["id"] for i in manage.load_catalog()["items"]], [mv2["id"]])
 
-        # Modal context + "add amazon link https://amzn.in/d/05ObXmTs" -> shortens label to "amazon"
-        res_lnk = assistant.execute_prompt(
-            "add amazon link https://amzn.in/d/05ObXmTs",
-            context={"modal_item_id": mv1["id"]},
-        )
-        self.assertEqual(res_lnk["status"], "executed")
-        self.assertEqual(res_lnk["skill"], "add_link")
-        _, mv_after = self.run_cli(["get", mv1["id"]])
-        self.assertEqual(mv_after["links"][0]["label"], "amazon")
+        undone = manage.undo_last_action()
+        self.assertTrue(undone["ok"])
+        self.assertEqual(undone["status"], "undone")
+        self.assertTrue(undone["undo"]["redo"]["available"])
+        ids_after_undo = sorted(i["id"] for i in manage.load_catalog()["items"])
+        self.assertEqual(ids_after_undo, sorted([mv1["id"], mv2["id"]]))
 
-        # Typo "reogranize" runs organize cleanly
-        res_org = assistant.execute_prompt("reogranize", context={})
-        self.assertEqual(res_org["skill"], "organize")
-        self.assertEqual(res_org["status"], "executed")
+        redone = manage.redo_last_action()
+        self.assertTrue(redone["ok"])
+        self.assertEqual(redone["status"], "redone")
+        self.assertFalse(redone["undo"]["redo"]["available"])
+        self.assertEqual([i["id"] for i in manage.load_catalog()["items"]], [mv2["id"]])
 
-    def test_add_args_grounding_prevents_hallucinations(self):
-        prompt = (
-            "add an app wishlist Job Hunt\n"
-            "A tool, a tracker for job hunts. Jobs connected, progress, expired. "
-            "HR name and contacts, etc. Text/Json db with HTML UI."
-        )
-        noisy_llm = {
-            "title": "this Job Hunt A tool, a tracker for job hunts. Jobs connected, progress, expired.",
-            "type": "app",
-            "status": "wishlisted",
-            "year": 1936,
-            "rating": 8.5,
-            "summary": "A tool, a tracker for job hunts. Jobs connected, progress, expired. HR name and contacts, etc. Text/Json db with HTML UI.",
-            "notes": "A tool, a tracker for job hunts. Jobs connected, progress, expired.",
-            "flow": "A -> B -> C",
-            "stack": "Text/Json db with HTML UI",
-        }
-        argv = assistant._build_add_args(prompt, noisy_llm, [], None)
-        self.assertEqual(argv[argv.index("--title") + 1], "Job Hunt")
-        self.assertEqual(argv[argv.index("--type") + 1], "app")
-        self.assertNotIn("--year", argv)
-        self.assertNotIn("--rating", argv)
-        self.assertNotIn("--flow", argv)
-        self.assertNotIn("--notes", argv)
-        self.assertEqual(argv[argv.index("--stack") + 1], "Text,Json db,HTML UI")
-        self.assertTrue(manage._is_placeholder_flow("A -> B -> C"))
-        self.assertFalse(manage._is_placeholder_flow("Job Entries -> Tracker -> HTML UI"))
-
-        # Quoted title + "bookmark" must NOT misroute an app idea into Books
-        inv_prompt = (
-            'add to bookmark an app that I want to build as follows -\n'
-            '"Home Inventory"\n'
-            'Track household items, expiry dates, and voice dictation.'
-        )
-        inv_llm = {
-            "title": "",
-            "type": "app",
-            "folder": "Books",
-            "status": "wishlisted",
-            "date_text": "2 days ago",
-            "summary": "Home Inventory tracks household items, expiry dates, and voice dictation.",
-        }
-        argv2 = assistant._build_add_args(inv_prompt, inv_llm, [], None)
-        self.assertEqual(argv2[argv2.index("--title") + 1], "Home Inventory")
-        self.assertNotIn("--folder", argv2)
-        self.assertNotIn("--date", argv2)
-
-    def test_candidate_matching_never_hits_random_stopwords(self):
-        self.run_cli(["add", "--type", "video", "--title", "China is About to Pull Off Something HUGE on Gold.", "--no-fetch"])
-        self.run_cli(["add", "--type", "link", "--title", "Day Progress: Time remaining today in your menu bar", "--no-fetch"])
-        items = manage.load_catalog()["items"]
-        self.assertEqual(
-            assistant._find_candidate_items("add spiderman brand new day, mark watched on july 31", items),
-            [],
-        )
-        self.assertEqual(
-            assistant._find_candidate_items("watched spiderman brand new day on july 31 in 3D in Bangalore M5 mall", items),
-            [],
-        )
-        # Adding + marking watched in one sentence creates a brand-new movie without touching existing items
-        res = assistant.execute_prompt("add spiderman brand new day, mark watched on july 31", context={})
-        self.assertEqual(res["skill"], "add_item")
-        self.assertEqual(res["status"], "executed")
-        _, all_items = self.run_cli(["list", "--json"])
-        self.assertEqual(len(all_items), 3)
-        spidey = next(i for i in all_items if "spiderman" in i["title"].lower() or "spider-man" in i["title"].lower())
-        self.assertEqual(spidey["type"], "movie")
-        self.assertEqual(spidey["status"], "complete")
-        self.assertTrue(spidey["status_updated_at"].startswith("2026-07-31"))
-
-    def test_edit_title_fallback_preserves_quoted_title_with_symbols(self):
-        _, item = self.run_cli(["add", "--type", "video", "--title", "View Video", "--no-fetch"])
-        res = assistant.execute_prompt(
-            'change title to "# Sample Title (with parens & #tag)"',
-            context={"modal_item_id": item["id"]},
-        )
-        self.assertEqual(res["skill"], "edit_item")
-        self.assertEqual(res["status"], "executed")
-        _, updated = self.run_cli(["get", item["id"]])
-        self.assertEqual(updated["title"], "# Sample Title (with parens & #tag)")
+        # Undo again, then perform a new mutation -> redo stack clears
+        self.assertTrue(manage.undo_last_action()["ok"])
+        self.assertTrue(manage.get_undo_info()["redo"]["available"])
+        manage.set_status_by_ids([mv2["id"]], "complete")
+        self.assertFalse(manage.get_undo_info()["redo"]["available"])
 
     def test_server_path_and_origin_security(self):
         handler = object.__new__(server_mod.CatalogRequestHandler)
@@ -466,7 +375,7 @@ class ManageV2Tests(unittest.TestCase):
         self.assertTrue(handler._is_allowed_relpath("/assets/thumbnails/test.jpg"))
         self.assertFalse(handler._is_allowed_relpath("/manage.py"))
         self.assertFalse(handler._is_allowed_relpath("/data/undo/stack.json"))
-        self.assertFalse(handler._is_allowed_relpath("/bin/bookmarks-ai"))
+        self.assertFalse(handler._is_allowed_relpath("/bin/bookmarks-auth"))
         self.assertFalse(handler._is_allowed_relpath("/.git/config"))
 
         handler.directory = str(server_mod.ROOT_DIR)
@@ -479,10 +388,6 @@ class ManageV2Tests(unittest.TestCase):
         self.assertEqual(
             Path(handler.translate_path("/assets/thumbnails/../../secret")),
             manage.THUMBNAILS_DIR / "__not_found__",
-        )
-        self.assertEqual(
-            Path(handler.translate_path("/assets/apple-intelligence.png")),
-            server_mod.ROOT_DIR / "assets" / "apple-intelligence.png",
         )
 
         handler.headers = {"Host": "127.0.0.1:8000", "Origin": "https://evil.example"}

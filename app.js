@@ -111,8 +111,7 @@
     items: [],
     browsers: [],
     serverOnline: false,
-    aiStatus: { available: false, reason: "offline" },
-    undo: { available: false, count: 0, latest: null },
+    undo: { available: false, count: 0, latest: null, redo: { available: false, count: 0, latest: null } },
     folder: "",
     typeFilter: "",
     statusFilter: "",
@@ -132,44 +131,46 @@
     editingHistoryIdx: null,
     showAddLinkForm: false,
     currentFiltered: [], // items shown in active view (for arrow-key modal stepping)
-    allMatching: [], // ALL items matching folder (incl. subfolders) + active filters (for AI context!)
+    allMatching: [], // ALL items matching folder (incl. subfolders) + active filters
     selectedIds: new Set(),
     lastSelectedId: null,
     draggingIds: [],
-    aiBusy: false,
-    aiModel: (() => {
-      try {
-        const saved = localStorage.getItem("bookmarks-ai-model");
-        return ["apple-on-device", "groq-gpt-oss-120b", "gemini-helium-low", "gemini-helium-medium"].includes(saved) ? saved : "apple-on-device";
-      } catch {
-        return "apple-on-device";
-      }
-    })(),
-    aiAutoCloseTimer: null,
-    aiCountdown: 0,
-    aiTimerCancelled: false,
+    authBusy: false,
   };
+
+  const SORT_OPTIONS = [
+    { value: "recent", label: "Recent" },
+    { value: "status_date", label: "Status Date" },
+    { value: "title", label: "Title A–Z" },
+    { value: "year", label: "Year" },
+    { value: "rating", label: "Rating" },
+    { value: "folder", label: "Folder" },
+  ];
 
   const els = {
     homeBtn: document.getElementById("homeBtn"),
     breadcrumbs: document.getElementById("breadcrumbs"),
     searchInput: document.getElementById("searchInput"),
-    sortSelect: document.getElementById("sortSelect"),
+    sortWrap: document.getElementById("sortWrap"),
+    sortBtn: document.getElementById("sortBtn"),
+    sortMenu: document.getElementById("sortMenu"),
+    undoBtn: document.getElementById("undoBtn"),
+    redoBtn: document.getElementById("redoBtn"),
     blurToggle: document.getElementById("blurToggle"),
     eyeIconShown: document.getElementById("eyeIconShown"),
     eyeIconHidden: document.getElementById("eyeIconHidden"),
-    addBtn: document.getElementById("addBtn"),
     themeToggle: document.getElementById("themeToggle"),
     themeIconAuto: document.getElementById("themeIconAuto"),
     themeIconLight: document.getElementById("themeIconLight"),
     themeIconDark: document.getElementById("themeIconDark"),
-    themeLabel: document.getElementById("themeLabel"),
+    shutdownBtn: document.getElementById("shutdownBtn"),
     zoomControl: document.getElementById("zoomControl"),
     zoomSlider: document.getElementById("zoomSlider"),
     zoomResetBtn: document.getElementById("zoomResetBtn"),
-    headEyebrow: document.getElementById("headEyebrow"),
-    headTitle: document.getElementById("headTitle"),
-    undoBtn: document.getElementById("undoBtn"),
+    fabDock: document.getElementById("fabDock"),
+    trashFab: document.getElementById("trashFab"),
+    trashFabCount: document.getElementById("trashFabCount"),
+    addBtn: document.getElementById("addBtn"),
     statusBar: document.getElementById("statusBar"),
     countsBar: document.getElementById("countsBar"),
     tagsBar: document.getElementById("tagsBar"),
@@ -192,15 +193,6 @@
     addModalCancel: document.getElementById("addModalCancel"),
     addModalSubmit: document.getElementById("addModalSubmit"),
     addForm: document.getElementById("addForm"),
-    aiDock: document.getElementById("aiDock"),
-    aiReply: document.getElementById("aiReply"),
-    aiForm: document.getElementById("aiForm"),
-    aiModelBtn: document.getElementById("aiModelBtn"),
-    aiModelIcon: document.getElementById("aiModelIcon"),
-    aiModelSup: document.getElementById("aiModelSup"),
-    aiContextChip: document.getElementById("aiContextChip"),
-    aiInput: document.getElementById("aiInput"),
-    aiSendBtn: document.getElementById("aiSendBtn"),
     toastStack: document.getElementById("toastStack"),
   };
 
@@ -680,6 +672,7 @@
       setTimeout(() => ghost.remove(), 0);
     }
     els.statusBar.classList.add("drag-active");
+    document.body.classList.add("has-dragging");
     document.querySelectorAll("[data-item-id]").forEach((el) => {
       if (ids.includes(el.dataset.itemId)) el.classList.add("is-dragging");
     });
@@ -688,6 +681,7 @@
   function onItemDragEnd() {
     state.draggingIds = [];
     els.statusBar.classList.remove("drag-active");
+    document.body.classList.remove("has-dragging");
     document.querySelectorAll(".drop-target").forEach((el) => el.classList.remove("drop-target"));
     document.querySelectorAll(".is-dragging").forEach((el) => el.classList.remove("is-dragging"));
   }
@@ -808,73 +802,111 @@
 
   function renderBreadcrumbs() {
     els.breadcrumbs.innerHTML = "";
-    els.breadcrumbs.appendChild(
-      h("button", {
-        type: "button",
-        className: `crumb-btn${state.folder === "" ? " current" : ""}`,
-        onClick: () => selectFolder(""),
-      }, "All Items")
-    );
-    if (!state.folder) return;
+    if (!state.folder) {
+      els.breadcrumbs.appendChild(h("h1", { className: "crumb-heading" }, "All Items"));
+      return;
+    }
+    const homeCrumb = h("button", {
+      type: "button",
+      className: "crumb-btn",
+      title: "Go to All Items",
+      onClick: () => selectFolder(""),
+    }, "All Items");
+    els.breadcrumbs.appendChild(homeCrumb);
+
     const parts = state.folder.split("/").filter(Boolean);
     let acc = "";
     parts.forEach((part, idx) => {
       acc = acc ? `${acc}/${part}` : part;
       const target = acc;
-      els.breadcrumbs.appendChild(h("span", { className: "crumb-sep" }, "/"));
-      const crumbBtn = h("button", {
-        type: "button",
-        className: `crumb-btn${idx === parts.length - 1 ? " current" : ""}`,
-        onClick: () => selectFolder(target),
-      }, part);
-      if (idx < parts.length - 1) {
+      els.breadcrumbs.appendChild(h("span", { className: "crumb-sep", "aria-hidden": "true" }, "/"));
+      if (idx === parts.length - 1) {
+        els.breadcrumbs.appendChild(h("h1", { className: "crumb-heading" }, part));
+      } else {
+        const crumbBtn = h("button", {
+          type: "button",
+          className: "crumb-btn",
+          title: `Go to ${target} (or drop items here to move)`,
+          onClick: () => selectFolder(target),
+        }, part);
         attachFolderDropHandlers(crumbBtn, target);
+        els.breadcrumbs.appendChild(crumbBtn);
       }
-      els.breadcrumbs.appendChild(crumbBtn);
     });
   }
 
-  function updateContextChip() {
-    if (state.modalItemId) {
-      const it = state.items.find((x) => x.id === state.modalItemId);
-      if (it) {
-        els.aiContextChip.textContent = it.title;
-        els.aiContextChip.title = `Context: ${it.title} (single item open)`;
-        els.aiInput.placeholder = `Ask about "${it.title}"… ("refresh", "watched yesterday", "add amazon link https://…")`;
-        return;
-      }
+  function renderSortMenu() {
+    if (!els.sortMenu) return;
+    const activeOpt = SORT_OPTIONS.find((o) => o.value === state.sort) || SORT_OPTIONS[0];
+    if (els.sortBtn) {
+      els.sortBtn.title = `Sort: ${activeOpt.label}`;
+      els.sortBtn.setAttribute("aria-label", `Sort entries (current: ${activeOpt.label})`);
     }
-    const parts = [];
-    if (state.folder) parts.push(state.folder);
-    if (state.statusFilter) parts.push(CANONICAL_STATUS_LABELS[state.statusFilter] || state.statusFilter);
-    if (state.typeFilter) parts.push(TYPE_META[state.typeFilter]?.plural || state.typeFilter);
-    if (state.tag) parts.push(`#${state.tag}`);
-    if (state.query.trim()) parts.push(`"${state.query.trim()}"`);
+    els.sortMenu.innerHTML = "";
+    for (const opt of SORT_OPTIONS) {
+      const isActive = state.sort === opt.value;
+      els.sortMenu.appendChild(
+        h("button", {
+          type: "button",
+          role: "menuitemradio",
+          "aria-checked": isActive ? "true" : "false",
+          className: `sort-option${isActive ? " active" : ""}`,
+          onClick: () => {
+            state.sort = opt.value;
+            closeSortMenu();
+            render();
+          },
+        }, [
+          h("span", {}, opt.label),
+          h("span", { className: "sort-option-check", "aria-hidden": "true" },
+            svgIcon(["M20 6L9 17l-5-5"], 14)
+          ),
+        ])
+      );
+    }
+  }
 
-    const visibleItems = getVisibleItems();
-    if (parts.length > 0) {
-      els.aiContextChip.textContent = `${state.allMatching.length} ${parts[0]}`;
-      els.aiContextChip.title = `Context: ${state.allMatching.length} matching item(s) (${parts.join(", ")})`;
-      els.aiInput.placeholder = `Ask Bookmarks… ("remove these", "refresh", "mark watched yesterday")`;
+  function closeSortMenu() {
+    if (!els.sortMenu || !els.sortBtn) return;
+    els.sortMenu.hidden = true;
+    els.sortBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleSortMenu() {
+    if (!els.sortMenu || !els.sortBtn) return;
+    const willOpen = els.sortMenu.hidden;
+    if (willOpen) {
+      renderSortMenu();
+      els.sortMenu.hidden = false;
+      els.sortBtn.setAttribute("aria-expanded", "true");
     } else {
-      els.aiContextChip.textContent = `All ${visibleItems.length} items`;
-      els.aiContextChip.title = `Context: entire visible catalog (${visibleItems.length} items)`;
-      els.aiInput.placeholder = `Ask Bookmarks… ("watched Hidden Figures 2 days ago", "add Dune 2021", "reorganize")`;
+      closeSortMenu();
+    }
+  }
+
+  function syncUndoRedoBtns() {
+    const canUndo = Boolean(state.serverOnline && state.undo && state.undo.available);
+    const redoInfo = state.undo && state.undo.redo;
+    const canRedo = Boolean(state.serverOnline && redoInfo && redoInfo.available);
+    if (els.undoBtn) {
+      els.undoBtn.disabled = !canUndo;
+      els.undoBtn.title = canUndo
+        ? `Undo: ${state.undo.latest?.label || "last change"} (⌘Z)`
+        : "Nothing to undo (⌘Z)";
+    }
+    if (els.redoBtn) {
+      els.redoBtn.disabled = !canRedo;
+      els.redoBtn.title = canRedo
+        ? `Redo: ${redoInfo.latest?.label || "undone change"} (⌘⇧Z)`
+        : "Nothing to redo (⌘⇧Z)";
     }
   }
 
   function renderHeaderAndPills(filtered) {
     const scopeItems = getScopeItems();
 
-    els.headEyebrow.hidden = !state.folder;
-    els.headEyebrow.textContent = state.folder ? state.folder.replaceAll("/", " / ") : "";
-    els.headTitle.textContent = state.folder ? state.folder.split("/").pop() : "All Items";
-
-    // Undo button visibility
-    els.undoBtn.hidden = !(state.serverOnline && state.undo && state.undo.available);
-    if (state.undo?.latest?.label) {
-      els.undoBtn.title = `Undo: ${state.undo.latest.label}`;
-    }
+    renderSortMenu();
+    syncUndoRedoBtns();
 
     // Status quick filters (with contextual type-aware verbs & drag-drop target support!)
     const statusPool = getFilteredItems({ ignoreStatus: true });
@@ -913,6 +945,7 @@
           e.preventDefault();
           pill.classList.remove("drop-target");
           els.statusBar.classList.remove("drag-active");
+          document.body.classList.remove("has-dragging");
           let ids = [];
           try {
             const raw = e.dataTransfer?.getData("application/x-bookmarks-items");
@@ -932,84 +965,20 @@
       els.statusBar.appendChild(pill);
     }
 
-    if (state.serverOnline) {
+    if (els.shutdownBtn) {
+      els.shutdownBtn.hidden = !state.serverOnline;
+    }
+    if (els.trashFab) {
+      els.trashFab.hidden = !state.serverOnline;
       const selCountNow = state.selectedIds.size;
-      const trashPill = h("button", {
-        type: "button",
-        className: `status-pill trash-pill${selCountNow > 0 ? " has-selection" : ""}`,
-        title: selCountNow > 0
-          ? `Click or drop here to delete ${selCountNow} selected item(s) (undoable)`
-          : "Drag items here to delete (undoable)",
-        onClick: () => {
-          if (state.selectedIds.size === 0) {
-            showToast("Drag items here or select items first to delete");
-            return;
-          }
-          const ids = Array.from(state.selectedIds);
-          if (ids.length === 1 || window.confirm(`Delete ${ids.length} selected item(s)? (You can undo immediately after.)`)) {
-            bulkRemoveItems(ids);
-          }
-        },
-        onDragover: (e) => {
-          if (state.draggingIds.length === 0 && !e.dataTransfer?.types?.includes("application/x-bookmarks-items")) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "move";
-          trashPill.classList.add("drop-target");
-        },
-        onDragleave: () => {
-          trashPill.classList.remove("drop-target");
-        },
-        onDrop: (e) => {
-          e.preventDefault();
-          trashPill.classList.remove("drop-target");
-          els.statusBar.classList.remove("drag-active");
-          let ids = [];
-          try {
-            const raw = e.dataTransfer?.getData("application/x-bookmarks-items");
-            if (raw) ids = JSON.parse(raw);
-          } catch {
-            // ignore
-          }
-          if (!Array.isArray(ids) || ids.length === 0) ids = [...state.draggingIds];
-          state.draggingIds = [];
-          bulkRemoveItems(ids);
-        },
-      }, [
-        svgIcon(["M3 6h18", "M8 6V4h8v2", "M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14", "M10 11v6", "M14 11v6"], 14),
-        h("span", {}, "Trash"),
-        selCountNow > 0 ? h("strong", {}, String(selCountNow)) : null,
-      ]);
-      els.statusBar.appendChild(trashPill);
-
-      const shutdownPill = h("button", {
-        type: "button",
-        className: "status-pill shutdown-pill",
-        title: "Stop Bookmarks server",
-        "aria-label": "Stop Bookmarks",
-        onClick: async () => {
-          if (shutdownPill.disabled) return;
-          shutdownPill.disabled = true;
-          try {
-            const { data } = await api("/api/shutdown", { method: "POST", body: {} });
-            if (!data.ok) {
-              showToast(data.error || "Could not stop Bookmarks", true);
-              shutdownPill.disabled = false;
-              return;
-            }
-            const overlay = h("div", { className: "server-stopped-overlay" }, [
-              h("div", { className: "server-stopped-card" }, [
-                h("h2", {}, "Server Stopped Safely"),
-                h("p", {}, "Bookmarks server has shut down. You can close this browser tab now."),
-              ]),
-            ]);
-            document.body.appendChild(overlay);
-          } catch (err) {
-            showToast(`Could not stop Bookmarks: ${err}`, true);
-            shutdownPill.disabled = false;
-          }
-        },
-      }, svgIcon(["M18.36 6.64a9 9 0 1 1-12.72 0", "M12 2v10"], 16));
-      els.statusBar.appendChild(shutdownPill);
+      els.trashFab.classList.toggle("has-selection", selCountNow > 0);
+      els.trashFab.title = selCountNow > 0
+        ? `Delete ${selCountNow} selected item(s) (⌘⌫ / ⌥⌫)`
+        : "Drag items here or select items to delete (⌘⌫ / ⌥⌫)";
+      if (els.trashFabCount) {
+        els.trashFabCount.hidden = selCountNow === 0;
+        els.trashFabCount.textContent = String(selCountNow);
+      }
     }
 
     // Type pills
@@ -1196,23 +1165,19 @@
     const visibleItems = getVisibleItems();
     const folderCount = new Set(visibleItems.map((it) => it.folder)).size;
     els.footerStats.textContent = `${visibleItems.length} bookmark${visibleItems.length === 1 ? "" : "s"} · ${folderCount} folder${folderCount === 1 ? "" : "s"}`;
-    const activeModelMeta = getActiveModelMeta();
     els.footerMode.textContent = state.serverOnline
-      ? `Local CRUD · ${activeModelMeta ? activeModelMeta.label : "AI ready"}`
-      : "Offline read-only fallback (run main.py for edits & AI)";
+      ? "Local CRUD"
+      : "Offline read-only fallback (run main.py for edits)";
 
     els.addBtn.disabled = !state.serverOnline;
-    els.aiInput.disabled = !state.serverOnline;
-    if (els.aiModelBtn) els.aiModelBtn.disabled = !state.serverOnline;
-    els.aiSendBtn.disabled = !state.serverOnline || state.aiBusy;
-    syncAiModelBtn();
 
     const hasPrivate = state.items.some((it) => Boolean(it.nsfw));
     els.blurToggle.hidden = !hasPrivate;
     els.blurToggle.classList.toggle("is-private-hidden", state.hidePrivate);
     els.blurToggle.classList.toggle("is-private-shown", !state.hidePrivate);
+    els.blurToggle.classList.toggle("is-authenticating", state.authBusy);
     els.blurToggle.title = state.hidePrivate
-      ? "Private items hidden — click to show"
+      ? "Private items hidden — click to authenticate and show"
       : "Private items visible — click to hide";
     els.blurToggle.setAttribute(
       "aria-label",
@@ -1220,8 +1185,6 @@
     );
 
     if (els.zoomControl) els.zoomControl.hidden = state.view === "list";
-
-    updateContextChip();
   }
 
   function isSquareLogoCard(item) {
@@ -1251,18 +1214,28 @@
     return "grid-normalized";
   }
 
-  function applyCardZoom(rawZoom, { persist = true } = {}) {
+  let zoomPersistTimer = null;
+
+  function applyCardZoom(rawZoom, { persist = true, debouncePersist = false } = {}) {
     const num = Number(rawZoom);
-    const clamped = Number.isFinite(num) ? Math.min(1.8, Math.max(0.6, Math.round(num * 20) / 20)) : 1.2;
+    const clamped = Number.isFinite(num) ? Math.min(1.8, Math.max(0.6, Math.round(num * 100) / 100)) : 1.2;
     state.cardZoom = clamped;
     document.documentElement.style.setProperty("--card-zoom", String(clamped));
     if (els.zoomSlider) els.zoomSlider.value = String(clamped);
     if (els.zoomResetBtn) els.zoomResetBtn.textContent = `${Math.round(clamped * 100)}%`;
     if (persist) {
-      try {
-        localStorage.setItem("bookmarks-card-zoom", String(clamped));
-      } catch {
-        // ignore
+      const save = () => {
+        try {
+          localStorage.setItem("bookmarks-card-zoom", String(clamped));
+        } catch {
+          // ignore
+        }
+      };
+      if (debouncePersist) {
+        clearTimeout(zoomPersistTimer);
+        zoomPersistTimer = setTimeout(save, 150);
+      } else {
+        save();
       }
     }
   }
@@ -1620,7 +1593,6 @@
         state.serverOnline = true;
         state.items = data.items;
         if (data.undo) state.undo = data.undo;
-        if (data.ai) state.aiStatus = data.ai;
         if (Array.isArray(data.browsers)) state.browsers = data.browsers;
         render();
         if (state.modalItemId) {
@@ -3406,7 +3378,10 @@
               showToast(data.error || "Delete failed", true);
             }
           },
-        }, "Delete")
+        }, [
+          svgIcon(["M3 6h18", "M8 6V4h8v2", "M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14", "M10 11v6", "M14 11v6"], 14),
+          h("span", {}, "Delete"),
+        ])
       );
     }
 
@@ -3427,7 +3402,10 @@
           type: "submit",
           className: "primary-btn",
           form: "editItemForm",
-        }, "Save Changes")
+        }, [
+          svgIcon(["M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z", "M17 21v-8H7v8", "M7 3v5h8"], 14),
+          h("span", {}, "Save"),
+        ])
       );
     }
 
@@ -3918,260 +3896,35 @@
     if (els.detailModal.hidden) document.body.style.overflow = "";
   }
 
-  function clearAiReplyTimer() {
-    if (state.aiAutoCloseTimer !== null) {
-      clearInterval(state.aiAutoCloseTimer);
-      state.aiAutoCloseTimer = null;
-    }
-  }
-
-  function dismissAiReply() {
-    clearAiReplyTimer();
-    els.aiReply.hidden = true;
-  }
-
-  const AI_MODEL_ORDER = ["apple-on-device", "groq-gpt-oss-120b", "gemini-helium-low", "gemini-helium-medium"];
-  const APPLE_LOGO_HTML = `<img class="ai-model-img" src="assets/apple-intelligence.png" alt="Apple Intelligence">`;
-  const GROQ_LOGO_SVG = `<svg width="16" height="18" viewBox="0 0 22 28" fill="none" xmlns="http://www.w3.org/2000/svg"><g filter="url(#groq_inner_shadow)"><path d="M14.6579 2.84175L2.93749 15.0764L10.1882 16.9344L6.93985 26.2607L18.6603 14.026L11.4096 12.168L14.6579 2.84175Z" fill="#F55036"></path></g><defs><filter id="groq_inner_shadow" x="2.9375" y="2.8418" width="16.1266" height="23.818" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feFlood flood-opacity="0" result="BackgroundImageFix"></feFlood><feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"></feBlend><feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"></feColorMatrix><feOffset dx="0.4" dy="0.4"></feOffset><feGaussianBlur stdDeviation="1"></feGaussianBlur><feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"></feComposite><feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.2 0"></feColorMatrix><feBlend mode="normal" in2="shape" result="effect1_innerShadow_groq"></feBlend></filter></defs></svg>`;
-  const GEMINI_LOGO_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c.6 5.2 4.8 9.4 10 10-5.2.6-9.4 4.8-10 10-.6-5.2-4.8-9.4-10-10 5.2-.6 9.4-4.8 10-10z"/></svg>`;
-
-  function getActiveModelMeta() {
-    const models = (state.aiStatus && Array.isArray(state.aiStatus.models)) ? state.aiStatus.models : [];
-    return models.find((m) => m.id === state.aiModel) || models[0] || { id: state.aiModel, label: "Apple · On-Device", available: true, reason: "available" };
-  }
-
-  function syncAiModelBtn() {
-    if (!els.aiModelBtn || !els.aiModelIcon || !els.aiModelSup) return;
-    if (!AI_MODEL_ORDER.includes(state.aiModel)) state.aiModel = "apple-on-device";
-    const active = getActiveModelMeta();
-    const isGroq = state.aiModel.startsWith("groq-");
-    const isGemini = state.aiModel.startsWith("gemini-");
-    els.aiModelIcon.innerHTML = isGroq ? GROQ_LOGO_SVG : (isGemini ? GEMINI_LOGO_SVG : APPLE_LOGO_HTML);
-    if (state.aiModel === "gemini-helium-low") {
-      els.aiModelSup.textContent = "L";
-      els.aiModelSup.hidden = false;
-    } else if (state.aiModel === "gemini-helium-medium") {
-      els.aiModelSup.textContent = "M";
-      els.aiModelSup.hidden = false;
-    } else {
-      els.aiModelSup.textContent = "";
-      els.aiModelSup.hidden = true;
-    }
-    els.aiModelBtn.classList.toggle("is-groq", isGroq);
-    els.aiModelBtn.classList.toggle("is-gemini", isGemini);
-    els.aiModelBtn.classList.toggle("is-unavailable", !active.available);
-    const reasonLabel = active.reason === "cli_not_installed"
-      ? "CLI not installed"
-      : (active.reason === "api_key_missing" ? "API key missing" : active.reason);
-    const statusText = active.available ? "ready" : reasonLabel;
-    els.aiModelBtn.title = `${active.label} (${statusText}) — click to cycle model`;
-    els.aiModelBtn.setAttribute("aria-label", `AI model: ${active.label}. Click to cycle.`);
-  }
-
-  function renderAiReply(payload) {
-    clearAiReplyTimer();
-    state.aiTimerCancelled = false;
-    els.aiReply.innerHTML = "";
-    els.aiReply.hidden = false;
-
-    const engineNames = {
-      "apple-on-device": "Apple Intelligence · On-Device",
-      "groq-gpt-oss-120b": "Groq · GPT-OSS 120B",
-      "gemini-helium-low": "Gemini · Helium Low",
-      "gemini-helium-medium": "Gemini · Helium Medium",
-      "apple-intelligence": "Apple Intelligence · On-Device",
-      "rule-fallback": "Fallback parser",
-    };
-    const engineLabel = payload.model || engineNames[payload.engine] || "";
-
-    const shouldAutoClose = payload.status !== "confirm_required" && payload.status !== "ambiguous";
-    const closeBtn = h("button", {
-      type: "button",
-      className: `ai-close-btn${shouldAutoClose ? " is-timer" : " is-close"}`,
-      title: shouldAutoClose ? "Hover to cancel auto-close and reveal Close" : "Close",
-      onClick: dismissAiReply,
-    }, shouldAutoClose ? "10s" : "Close");
-
-    if (shouldAutoClose) {
-      state.aiCountdown = 10;
-      const cancelAndRevealClose = () => {
-        if (state.aiTimerCancelled) return;
-        state.aiTimerCancelled = true;
-        clearAiReplyTimer();
-        closeBtn.textContent = "Close";
-        closeBtn.classList.remove("is-timer");
-        closeBtn.classList.add("is-close");
-        closeBtn.title = "Close reply";
-      };
-      closeBtn.addEventListener("mouseenter", cancelAndRevealClose);
-      closeBtn.addEventListener("focus", cancelAndRevealClose);
-
-      state.aiAutoCloseTimer = setInterval(() => {
-        if (state.aiTimerCancelled) {
-          clearAiReplyTimer();
-          return;
-        }
-        state.aiCountdown -= 1;
-        if (state.aiCountdown <= 0) {
-          dismissAiReply();
-        } else {
-          closeBtn.textContent = `${state.aiCountdown}s`;
-        }
-      }, 1000);
-    }
-
-    const head = h("div", { className: "ai-reply-head" }, [
-      h("div", { className: "ai-reply-badges" }, [
-        payload.skill ? h("span", { className: "info-chip" }, payload.skill) : null,
-        engineLabel ? h("span", { className: "info-chip" }, engineLabel) : null,
-      ]),
-      closeBtn,
-    ]);
-
-    els.aiReply.appendChild(head);
-    els.aiReply.appendChild(h("div", { className: "ai-reply-msg" }, payload.message || "Done."));
-
-    if (payload.status === "confirm_required" && Array.isArray(payload.items)) {
-      const chips = h("div", { className: "ai-confirm-list" },
-        payload.items.slice(0, 24).map((it) => h("span", { className: "info-chip" }, it.title))
-      );
-      if (payload.items.length > 24) {
-        chips.appendChild(h("span", { className: "info-chip" }, `+${payload.items.length - 24} more`));
-      }
-      els.aiReply.appendChild(chips);
-      els.aiReply.appendChild(
-        h("div", { className: "ai-reply-actions" }, [
-          h("button", {
-            type: "button",
-            className: "danger-btn",
-            onClick: async () => {
-              const { data } = await api("/api/assistant", {
-                method: "POST",
-                body: { confirm_token: payload.confirm_token },
-              });
-              renderAiReply(data);
-              if (data.undo) state.undo = data.undo;
-              if (data.close_modal) closeModal();
-              if (data.reload) await reloadCatalog();
-            },
-          }, `Confirm Delete ${payload.count} item(s)`),
-          h("button", {
-            type: "button",
-            className: "mini-btn",
-            onClick: dismissAiReply,
-          }, "Cancel"),
-        ])
-      );
-    } else if (payload.status === "ambiguous" && Array.isArray(payload.matches)) {
-      els.aiReply.appendChild(
-        h("div", { className: "ai-reply-actions" },
-          payload.matches.map((m) =>
-            h("button", {
-              type: "button",
-              className: "mini-btn",
-              onClick: () => {
-                dismissAiReply();
-                openModal(m.id);
-              },
-            }, `${m.title}${m.year ? ` (${m.year})` : ""}`)
-          )
-        )
-      );
-    } else if (payload.undo?.available && payload.status === "executed" && payload.skill !== "verify") {
-      els.aiReply.appendChild(
-        h("div", { className: "ai-reply-actions" }, [
-          h("button", {
-            type: "button",
-            className: "mini-btn",
-            onClick: handleUndo,
-          }, "Undo"),
-        ])
-      );
-    }
-  }
-
   async function handleUndo() {
+    if (!state.serverOnline) return;
     const { data } = await api("/api/undo", { method: "POST", body: {} });
     if (data.ok) {
+      if (data.undo) state.undo = data.undo;
       showToast(`Undone: ${data.label || "last change"}`);
-      dismissAiReply();
       await reloadCatalog();
     } else {
       showToast(data.error || "Nothing to undo", true);
     }
   }
 
-  function autoSizeAiInput() {
-    if (!els.aiInput.value) {
-      els.aiInput.style.height = "";
-      return;
+  async function handleRedo() {
+    if (!state.serverOnline) return;
+    const { data } = await api("/api/redo", { method: "POST", body: {} });
+    if (data.ok) {
+      if (data.undo) state.undo = data.undo;
+      showToast(`Redone: ${data.label || "undone change"}`);
+      await reloadCatalog();
+    } else {
+      showToast(data.error || "Nothing to redo", true);
     }
-    els.aiInput.style.height = "auto";
-    els.aiInput.style.height = `${Math.min(160, els.aiInput.scrollHeight)}px`;
   }
 
-  async function runAssistantPrompt(e) {
-    e.preventDefault();
-    const prompt = els.aiInput.value.trim();
-    if (!prompt || state.aiBusy || !state.serverOnline) return;
-    state.aiBusy = true;
-    if (els.aiModelBtn) els.aiModelBtn.classList.add("busy");
-    els.aiSendBtn.disabled = true;
-
-    const context = {
-      folder: state.folder,
-      type_filter: state.typeFilter,
-      status_filter: state.statusFilter,
-      tag_filter: state.tag,
-      query: state.query,
-      visible_ids: state.allMatching.map((it) => it.id),
-      modal_item_id: state.modalItemId,
-    };
-
-    try {
-      const { data } = await api("/api/assistant", {
-        method: "POST",
-        body: { prompt, context, model: state.aiModel },
-      });
-      els.aiInput.value = "";
-      autoSizeAiInput();
-      if (data.undo) state.undo = data.undo;
-      renderAiReply(data);
-
-      if (data.status === "filter" && data.filters) {
-        const f = data.filters;
-        if (f.clear) {
-          state.folder = "";
-          state.typeFilter = "";
-          state.statusFilter = "";
-          state.tag = "";
-          state.query = "";
-          els.searchInput.value = "";
-        } else {
-          if (f.folder) state.folder = f.folder;
-          if (f.type) state.typeFilter = f.type;
-          if (f.status) state.statusFilter = normalizeStatusKey(f.status);
-          if (f.tag) state.tag = f.tag;
-          if (f.query) {
-            state.query = f.query;
-            els.searchInput.value = f.query;
-          }
-        }
-        render();
-      } else if (data.close_modal) {
-        closeModal();
-        await reloadCatalog({ keepModalOpen: false });
-      } else if (data.reload) {
-        await reloadCatalog();
-      } else {
-        renderHeaderAndPills(state.allMatching);
-      }
-    } catch (err) {
-      renderAiReply({ ok: false, status: "error", message: `Request failed: ${err}` });
-    } finally {
-      state.aiBusy = false;
-      if (els.aiModelBtn) els.aiModelBtn.classList.remove("busy");
-      els.aiSendBtn.disabled = !state.serverOnline;
+  function deleteSelectedWithConfirm() {
+    if (!state.serverOnline || state.selectedIds.size === 0) return;
+    const ids = Array.from(state.selectedIds);
+    if (ids.length === 1 || window.confirm(`Delete ${ids.length} selected item(s)? (You can undo immediately after.)`)) {
+      bulkRemoveItems(ids);
     }
   }
 
@@ -4190,7 +3943,6 @@
     els.themeIconLight.hidden = valid !== "light";
     els.themeIconDark.hidden = valid !== "dark";
     const label = valid.charAt(0).toUpperCase() + valid.slice(1);
-    els.themeLabel.textContent = label;
     els.themeToggle.setAttribute("aria-label", `Theme mode: ${label}`);
     els.themeToggle.title = `Theme: ${label} (click to cycle Auto / Light / Dark)`;
     try {
@@ -4207,32 +3959,121 @@
     els.addModal.addEventListener("click", (e) => {
       if (e.target === els.addModal) closeAddModal();
     });
-    els.undoBtn.addEventListener("click", handleUndo);
+    if (els.undoBtn) els.undoBtn.addEventListener("click", handleUndo);
+    if (els.redoBtn) els.redoBtn.addEventListener("click", handleRedo);
+
+    if (els.shutdownBtn) {
+      els.shutdownBtn.addEventListener("click", async () => {
+        if (els.shutdownBtn.disabled) return;
+        els.shutdownBtn.disabled = true;
+        try {
+          const { data } = await api("/api/shutdown", { method: "POST", body: {} });
+          if (!data.ok) {
+            showToast(data.error || "Could not stop Bookmarks", true);
+            els.shutdownBtn.disabled = false;
+            return;
+          }
+          const overlay = h("div", { className: "server-stopped-overlay" }, [
+            h("div", { className: "server-stopped-card" }, [
+              h("h2", {}, "Server Stopped Safely"),
+              h("p", {}, "Bookmarks server has shut down. You can close this browser tab now."),
+            ]),
+          ]);
+          document.body.appendChild(overlay);
+        } catch (err) {
+          showToast(`Could not stop Bookmarks: ${err}`, true);
+          els.shutdownBtn.disabled = false;
+        }
+      });
+    }
+
+    if (els.trashFab) {
+      els.trashFab.addEventListener("click", () => {
+        if (state.selectedIds.size === 0) {
+          showToast("Select items or drag them here to delete");
+          return;
+        }
+        deleteSelectedWithConfirm();
+      });
+      els.trashFab.addEventListener("dragover", (e) => {
+        if (!state.serverOnline) return;
+        if (state.draggingIds.length === 0 && !e.dataTransfer?.types?.includes("application/x-bookmarks-items")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        els.trashFab.classList.add("drop-target");
+      });
+      els.trashFab.addEventListener("dragleave", (e) => {
+        if (e.relatedTarget && els.trashFab.contains(e.relatedTarget)) return;
+        els.trashFab.classList.remove("drop-target");
+      });
+      els.trashFab.addEventListener("drop", (e) => {
+        if (!state.serverOnline) return;
+        e.preventDefault();
+        els.trashFab.classList.remove("drop-target");
+        els.statusBar.classList.remove("drag-active");
+        document.body.classList.remove("has-dragging");
+        const ids = parseDraggedIds(e);
+        state.draggingIds = [];
+        bulkRemoveItems(ids);
+      });
+    }
 
     els.searchInput.addEventListener("input", () => {
       state.query = els.searchInput.value;
       render();
     });
 
-    els.sortSelect.addEventListener("change", () => {
-      state.sort = els.sortSelect.value;
-      render();
+    if (els.sortBtn) {
+      els.sortBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleSortMenu();
+      });
+    }
+    document.addEventListener("click", (e) => {
+      if (els.sortWrap && els.sortMenu && !els.sortMenu.hidden && !els.sortWrap.contains(e.target)) {
+        closeSortMenu();
+      }
     });
 
     document.querySelectorAll(".seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => setView(btn.dataset.view));
     });
 
-    els.blurToggle.addEventListener("click", () => {
-      state.hidePrivate = !state.hidePrivate;
+    els.blurToggle.addEventListener("click", async () => {
+      if (state.authBusy) return;
       if (state.hidePrivate) {
-        if (state.modalItemId) {
-          const openItem = state.items.find((it) => it.id === state.modalItemId);
-          if (openItem && openItem.nsfw) closeModal();
+        if (!state.serverOnline) {
+          showToast("Start Bookmarks server to authenticate and view private items", true);
+          return;
         }
-        if (state.folder && !getVisibleItems().some((it) => isInFolder(it.folder, state.folder))) {
-          state.folder = "";
+        state.authBusy = true;
+        els.blurToggle.disabled = true;
+        els.blurToggle.classList.add("is-authenticating");
+        try {
+          const { data } = await api("/api/auth/private", { method: "POST", body: {} });
+          if (data && data.ok && data.authenticated) {
+            state.hidePrivate = false;
+            render();
+          } else {
+            showToast((data && data.error) || "Authentication cancelled", true);
+          }
+        } catch (err) {
+          showToast(`Authentication failed: ${err}`, true);
+        } finally {
+          state.authBusy = false;
+          els.blurToggle.disabled = false;
+          els.blurToggle.classList.remove("is-authenticating");
         }
+        return;
+      }
+
+      state.hidePrivate = true;
+      if (state.modalItemId) {
+        const openItem = state.items.find((it) => it.id === state.modalItemId);
+        if (openItem && openItem.nsfw) closeModal();
+      }
+      if (state.folder && !getVisibleItems().some((it) => isInFolder(it.folder, state.folder))) {
+        state.folder = "";
       }
       render();
     });
@@ -4254,6 +4095,7 @@
       const ids = parseDraggedIds(e);
       state.draggingIds = [];
       els.statusBar.classList.remove("drag-active");
+      document.body.classList.remove("has-dragging");
       if (ids.length === 0) return;
       const makePrivate = state.hidePrivate;
       const results = await Promise.all(
@@ -4281,6 +4123,16 @@
     if (els.zoomResetBtn) {
       els.zoomResetBtn.addEventListener("click", () => applyCardZoom(1.2));
     }
+
+    // Option + Trackpad scroll zooming
+    window.addEventListener("wheel", (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      if (!els.detailModal.hidden || !els.addModal.hidden || state.view === "list") return;
+      if (!e.deltaY) return;
+      e.preventDefault();
+      const nextZoom = state.cardZoom - e.deltaY * 0.0025;
+      applyCardZoom(nextZoom, { persist: true, debouncePersist: true });
+    }, { passive: false });
 
     if (mqlDark && mqlDark.addEventListener) {
       mqlDark.addEventListener("change", () => {
@@ -4322,68 +4174,22 @@
       if (e.target === els.detailModal) closeModal();
     });
 
-    els.aiForm.addEventListener("submit", runAssistantPrompt);
-    els.aiInput.addEventListener("input", autoSizeAiInput);
-    if (els.aiModelBtn) {
-      let modelBtnHovered = false;
-      const cycleAiModel = (delta = 1) => {
-        const idx = AI_MODEL_ORDER.indexOf(state.aiModel);
-        const cur = idx === -1 ? 0 : idx;
-        state.aiModel = AI_MODEL_ORDER[(cur + delta + AI_MODEL_ORDER.length) % AI_MODEL_ORDER.length];
-        try { localStorage.setItem("bookmarks-ai-model", state.aiModel); } catch {}
-        syncAiModelBtn();
-        const meta = getActiveModelMeta();
-        if (meta) {
-          els.footerMode.textContent = `Local CRUD · ${meta.label}`;
-          if (!meta.available) {
-            const unavailableMsg = meta.reason === "cli_not_installed"
-              ? `${meta.label} (CLI not installed — install 'agy' or 'gemini')`
-              : (meta.reason === "api_key_missing"
-                ? `${meta.label} (GROQ_API_KEY missing in Bookmarks/secrets/.env)`
-                : `${meta.label} unavailable (${meta.reason})`);
-            showToast(unavailableMsg, true);
-          } else {
-            showToast(`Model: ${meta.label}`);
-          }
-        }
-      };
-      els.aiModelBtn.addEventListener("mouseenter", () => { modelBtnHovered = true; });
-      els.aiModelBtn.addEventListener("mouseleave", () => { modelBtnHovered = false; });
-      els.aiModelBtn.addEventListener("click", (e) => {
-        cycleAiModel(e.shiftKey ? -1 : 1);
-      });
-      document.addEventListener("keydown", (e) => {
-        if (!modelBtnHovered || els.aiModelBtn.disabled) return;
-        if (e.key === "ArrowRight") {
-          e.preventDefault();
-          cycleAiModel(1);
-        } else if (e.key === "ArrowLeft") {
-          e.preventDefault();
-          cycleAiModel(-1);
-        }
-      });
-    }
-    els.aiInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-        e.preventDefault();
-        runAssistantPrompt(e);
-      }
-    });
-
     document.addEventListener("keydown", (e) => {
       const active = document.activeElement;
       const tag = (active?.tagName || "").toLowerCase();
       const inField = tag === "input" || tag === "textarea" || tag === "select" || Boolean(active?.isContentEditable);
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
-        e.preventDefault();
-        if (!els.aiInput.disabled) els.aiInput.focus();
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "n" && state.serverOnline) {
+        if (els.addModal.hidden) {
+          e.preventDefault();
+          openAddModal();
+        }
         return;
       }
       if (e.key === "Escape") {
-        if (!els.addModal.hidden) closeAddModal();
+        if (els.sortMenu && !els.sortMenu.hidden) closeSortMenu();
+        else if (!els.addModal.hidden) closeAddModal();
         else if (!els.detailModal.hidden) closeModal();
-        else if (!els.aiReply.hidden) dismissAiReply();
         else if (state.selectedIds.size > 0) clearSelection();
         return;
       }
@@ -4393,13 +4199,27 @@
         return;
       }
       if (!inField && els.detailModal.hidden && els.addModal.hidden) {
+        if ((e.metaKey || e.altKey) && (e.key === "Backspace" || e.key === "Delete") && state.selectedIds.size > 0 && state.serverOnline) {
+          e.preventDefault();
+          deleteSelectedWithConfirm();
+          return;
+        }
         if (e.key === "/") {
           e.preventDefault();
           els.searchInput.focus();
-        } else if (e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && state.serverOnline) {
+        } else if (e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !e.altKey && state.serverOnline) {
           e.preventDefault();
           openAddModal();
         }
+      }
+      if (!inField && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z" && state.serverOnline) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -4415,7 +4235,6 @@
         if (status === 200 && Array.isArray(data.items)) {
           state.serverOnline = true;
           state.items = data.items;
-          if (data.ai) state.aiStatus = data.ai;
           if (data.undo) state.undo = data.undo;
           if (Array.isArray(data.browsers)) state.browsers = data.browsers;
           return;

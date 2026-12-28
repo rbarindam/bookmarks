@@ -1,6 +1,5 @@
 {
   "version": 2,
-  "model_target": "macOS 27 Apple Intelligence on-device (SystemLanguageModel via bin/bookmarks-ai)",
   "design_principles": [
     "Atomic micro-skills with small enum-constrained schemas",
     "Deterministic pre-extraction of URLs, relative/absolute dates, and candidate catalog IDs",

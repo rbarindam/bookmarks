@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local in-house CRUD & Apple Intelligence server for Bookmarks.
+"""Local in-house CRUD server for Bookmarks.
 
 Run with:
     .venv/bin/python main.py
@@ -25,11 +25,12 @@ import webbrowser
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import assistant
 import manage
 
 ROOT_DIR = Path(__file__).resolve().parent
-ALLOWED_STATIC_FILES = {"index.html", "styles.css", "app.js", "data/entries.json", "data/catalog.js", "assets/apple-intelligence.png"}
+AUTH_SRC_PATH = ROOT_DIR / "tools" / "bookmarks_auth.swift"
+AUTH_BIN_PATH = ROOT_DIR / "bin" / "bookmarks-auth"
+ALLOWED_STATIC_FILES = {"index.html", "styles.css", "app.js", "data/entries.json", "data/catalog.js"}
 ALLOWED_PREFIXES = ("assets/thumbnails/",)
 MAX_BODY_BYTES = 12 * 1024 * 1024
 ALLOWED_UPLOAD_EXTS = {
@@ -125,7 +126,7 @@ mimetypes.add_type("application/javascript", ".js")
 
 
 class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
-    """Serve the Bookmarks web UI, local thumbnails, and localhost-only CRUD + AI APIs."""
+    """Serve the Bookmarks web UI, local thumbnails, and localhost-only CRUD APIs."""
 
     def __init__(self, *args, directory: Optional[str] = None, **kwargs):
         super().__init__(*args, directory=directory or str(ROOT_DIR), **kwargs)
@@ -219,7 +220,6 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
             "version": int(cat.get("version") or manage.CATALOG_VERSION),
             "items": cat.get("items") or [],
             "undo": manage.get_undo_info(),
-            "ai": assistant.get_ai_status(),
             "browsers": [{"id": b["id"], "label": b["label"]} for b in detect_installed_browsers()],
         }
 
@@ -235,9 +235,6 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
             return
         if path == "/api/catalog":
             self._send_json(200, self._catalog_snapshot())
-            return
-        if path == "/api/ai/status":
-            self._send_json(200, {"ok": True, **assistant.get_ai_status(), "undo": manage.get_undo_info()})
             return
         if path == "/api/browsers":
             browsers = [{"id": b["id"], "label": b["label"]} for b in detect_installed_browsers()]
@@ -329,8 +326,6 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                     argv.append("--no-nsfw")
                 if body.get("no_fetch") is True:
                     argv.append("--no-fetch")
-                if body.get("no_ai") is True:
-                    argv.append("--no-ai")
 
                 before_items = manage.load_catalog()["items"]
                 code, res = manage.run_cli_capture(argv)
@@ -478,8 +473,6 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                 argv = ["refresh", item_id]
                 if body.get("thumbnails") is True:
                     argv.append("--thumbnails")
-                if body.get("no_ai") is True:
-                    argv.append("--no-ai")
                 code, res = manage.run_cli_capture(argv)
                 self._send_json(200 if code == 0 else 400, res)
                 return
@@ -554,6 +547,14 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                 res = manage.undo_last_action()
                 self._send_json(200 if res.get("ok") else 400, res)
                 return
+            if path == "/api/redo":
+                res = manage.redo_last_action()
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+            if path == "/api/auth/private":
+                ok, res = authenticate_device_owner("Authenticate to show private bookmarks.")
+                self._send_json(200 if ok else 401, res)
+                return
             if path == "/api/shutdown":
                 with manage.CATALOG_LOCK:
                     pass
@@ -565,17 +566,6 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
             if path == "/api/open-link":
                 ok, res = open_url_in_browser(str(body.get("url") or ""), str(body.get("browser") or ""))
                 self._send_json(200 if ok else 400, res)
-                return
-
-            # Multi-model natural-language command orchestrator (Apple On-Device / Private Cloud / Gemini Helium)
-            if path == "/api/assistant":
-                res = assistant.execute_prompt(
-                    prompt=str(body.get("prompt") or ""),
-                    context=body.get("context") if isinstance(body.get("context"), dict) else {},
-                    confirm_token=str(body.get("confirm_token") or "").strip() or None,
-                    model_id=str(body.get("model") or "").strip() or None,
-                )
-                self._send_json(200, res)
                 return
 
             self._send_json(404, {"ok": False, "error": f"Unknown API endpoint: {path}"})
@@ -670,8 +660,6 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                     argv += ["--url-label", lbl_val] if lbl_val else ["--clear-url-label"]
                 if body.get("refresh_thumbnail") is True:
                     argv.append("--refresh-thumbnail")
-                if body.get("no_ai") is True:
-                    argv.append("--no-ai")
 
                 code, res = manage.run_cli_capture(argv)
                 self._send_json(200 if code == 0 else 400, {**res, "undo": manage.get_undo_info()})
@@ -738,15 +726,15 @@ class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
 
 
-def _ensure_ai_binary() -> None:
-    if assistant.AI_BIN_PATH.exists():
+def _ensure_auth_binary() -> None:
+    if AUTH_BIN_PATH.exists():
         return
-    if not assistant.AI_SRC_PATH.exists():
+    if not AUTH_SRC_PATH.exists():
         return
     try:
-        assistant.AI_BIN_PATH.parent.mkdir(parents=True, exist_ok=True)
+        AUTH_BIN_PATH.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
-            ["swiftc", "-O", "-parse-as-library", str(assistant.AI_SRC_PATH), "-o", str(assistant.AI_BIN_PATH)],
+            ["swiftc", "-O", str(AUTH_SRC_PATH), "-o", str(AUTH_BIN_PATH)],
             check=True,
             capture_output=True,
         )
@@ -754,9 +742,42 @@ def _ensure_ai_binary() -> None:
         pass
 
 
+def authenticate_device_owner(reason: str = "Authenticate to show private bookmarks.") -> Tuple[bool, Dict[str, Any]]:
+    """Prompt macOS Touch ID / Face ID / device passcode via bin/bookmarks-auth."""
+    _ensure_auth_binary()
+    if not AUTH_BIN_PATH.exists():
+        return False, {
+            "ok": False,
+            "authenticated": False,
+            "error": "Device authentication helper (bin/bookmarks-auth) is unavailable.",
+        }
+    try:
+        proc = subprocess.run(
+            [str(AUTH_BIN_PATH), reason],
+            capture_output=True,
+            text=True,
+            timeout=125,
+        )
+    except subprocess.TimeoutExpired:
+        return False, {"ok": False, "authenticated": False, "cancelled": True, "error": "Authentication timed out."}
+    except Exception as exc:
+        return False, {"ok": False, "authenticated": False, "error": f"Authentication error: {exc}"}
+
+    raw = (proc.stdout or "").strip()
+    if raw:
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                return bool(data.get("authenticated")), data
+        except Exception:
+            pass
+    err_msg = (proc.stderr or "").strip() or "Authentication failed."
+    return False, {"ok": False, "authenticated": False, "error": err_msg}
+
+
 def serve(port: int = 8000, open_browser: bool = False) -> None:
     manage.ensure_catalog_files()
-    _ensure_ai_binary()
+    _ensure_auth_binary()
     handler = functools.partial(CatalogRequestHandler, directory=str(ROOT_DIR))
     httpd = None
     chosen_port = port
@@ -772,13 +793,12 @@ def serve(port: int = 8000, open_browser: bool = False) -> None:
 
     browsers = detect_installed_browsers(force_refresh=True)
     browser_note = ", ".join(b["label"] for b in browsers) if browsers else "none detected"
-    ai = assistant.get_ai_status()
-    ai_note = "Apple Intelligence on-device: ready" if ai.get("available") else f"Apple Intelligence: {ai.get('reason')}"
+    auth_note = "Touch ID / device auth: ready" if AUTH_BIN_PATH.exists() else "Touch ID / device auth: unavailable"
     url = f"http://localhost:{chosen_port}/"
     print(f"Bookmarks running at {url}")
     print(f"Data dir: {manage.STORAGE_DIR}")
     print(f"Browsers detected: {browser_note}")
-    print(f"In-house CRUD mode · {ai_note} · Use the power button or Ctrl+C to stop.")
+    print(f"In-house CRUD mode · {auth_note} · Use the power button or Ctrl+C to stop.")
     if open_browser:
         webbrowser.open(url)
     try:
@@ -789,7 +809,7 @@ def serve(port: int = 8000, open_browser: bool = False) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Serve the local Bookmarks CRUD & Apple Intelligence web app.")
+    parser = argparse.ArgumentParser(description="Serve the local Bookmarks CRUD web app.")
     parser.add_argument("--port", type=int, default=8000, help="Starting port on localhost (default: 8000).")
     parser.add_argument("--open", action="store_true", help="Open Bookmarks in the default browser.")
     args = parser.parse_args()
