@@ -3178,7 +3178,7 @@
       alt: item.title || "Thumbnail preview",
     });
     const thumbStatus = h("div", { className: "thumb-editor-status" },
-      item.thumbnail_source ? `Source: ${item.thumbnail_source}` : "Drop an image or upload a file"
+      item.thumbnail_source ? `Source: ${item.thumbnail_source} · Paste (⌘V) or drop an image` : "Paste (⌘V), drop an image, or upload a file"
     );
     const thumbUrlIn = h("input", {
       type: "url",
@@ -3262,6 +3262,29 @@
       const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (f) handleThumbFile(f);
     });
+
+    // Support macOS Cmd+V (and Ctrl+V) image paste anywhere in the edit modal
+    if (window.__bookmarksEditPasteHandler) {
+      document.removeEventListener("paste", window.__bookmarksEditPasteHandler);
+    }
+    window.__bookmarksEditPasteHandler = (e) => {
+      if (!els.detailModal || els.detailModal.hidden || state.modalMode !== "edit" || state.modalItemId !== item.id) {
+        return;
+      }
+      const items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (const clip of items) {
+        if (clip.kind === "file" && clip.type && clip.type.startsWith("image/")) {
+          const file = clip.getAsFile();
+          if (file) {
+            e.preventDefault();
+            handleThumbFile(file);
+            return;
+          }
+        }
+      }
+    };
+    document.addEventListener("paste", window.__bookmarksEditPasteHandler);
 
     const uploadThumbBtn = h("button", {
       type: "button",
