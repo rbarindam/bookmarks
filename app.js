@@ -987,7 +987,7 @@
         title: "Stop Bookmarks server",
         "aria-label": "Stop Bookmarks",
         onClick: async () => {
-          if (!window.confirm("Stop the Bookmarks server?")) return;
+          if (shutdownPill.disabled) return;
           shutdownPill.disabled = true;
           try {
             const { data } = await api("/api/shutdown", { method: "POST", body: {} });
@@ -996,7 +996,13 @@
               shutdownPill.disabled = false;
               return;
             }
-            showToast("Bookmarks is shutting down.");
+            const overlay = h("div", { className: "server-stopped-overlay" }, [
+              h("div", { className: "server-stopped-card" }, [
+                h("h2", {}, "Server Stopped Safely"),
+                h("p", {}, "Bookmarks server has shut down. You can close this browser tab now."),
+              ]),
+            ]);
+            document.body.appendChild(overlay);
           } catch (err) {
             showToast(`Could not stop Bookmarks: ${err}`, true);
             shutdownPill.disabled = false;

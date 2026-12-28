@@ -3213,6 +3213,45 @@ body.has-selection .list-select-check,
   cursor: wait;
 }
 
+.server-stopped-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 600;
+  background: rgba(16, 16, 14, 0.78);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.server-stopped-card {
+  max-width: 440px;
+  width: 100%;
+  padding: 26px 28px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-modal);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.server-stopped-card h2 {
+  margin: 0;
+  font-size: 20px;
+  color: var(--text-primary);
+}
+
+.server-stopped-card p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
 .drag-ghost {
   position: fixed;
   top: -100px;
