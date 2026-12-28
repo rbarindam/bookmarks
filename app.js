@@ -1581,29 +1581,61 @@
     return item.aspect === "landscape" || item.thumbnail_kind === "splash" || item.thumbnail_kind === "diagram";
   }
 
-  function buildCardLinkChips(item, { maxCustom = 4 } = {}) {
-    const wrap = h("div", { className: "i-links" });
+  function cardAspectKind(item) {
+    if (isWideCard(item)) return "wide";
+    if (item && item.aspect === "square") return "square";
+    return "tall";
+  }
+
+  function formatShortCardDate(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    if (sameYear) {
+      return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    }
+    const day = d.toLocaleDateString("en-GB", { day: "numeric" });
+    const mon = d.toLocaleDateString("en-GB", { month: "short" });
+    const yr = String(d.getFullYear()).slice(-2);
+    return `${day} ${mon} '${yr}`;
+  }
+
+  function buildCardSubtitle(item) {
+    const bits = [];
+    if (item.meta) bits.push(String(item.meta).trim());
+    if (item.year) bits.push(String(item.year).trim());
+    if (bits.length > 0) return bits.join(" · ");
+    if (item.domain && item.domain !== "wikipedia.org") return item.domain;
+    return "";
+  }
+
+  function buildCardLinkChips(item, { maxCustom = 0 } = {}) {
+    const chips = [];
     const primaryUrl = safeHttpUrl(item.url);
     if (primaryUrl) {
       const pLbl = item.url_label || deriveLinkLabel(primaryUrl);
-      wrap.appendChild(
-        h("span", { className: "i-chip is-primary", title: primaryUrl }, [
-          h("a", itemLinkProps(item, primaryUrl), [pLbl, " ↗"]),
+      chips.push(
+        h("span", { className: "i-pill i-pill--link is-primary", title: primaryUrl }, [
+          h("a", itemLinkProps(item, primaryUrl), [
+            pLbl,
+            svgIcon(["M7 17L17 7", "M8 7h9v9"], 10),
+          ]),
         ])
       );
     }
-    const links = Array.isArray(item.links) ? item.links : [];
+    const links = maxCustom > 0 && Array.isArray(item.links) ? item.links : [];
     for (const lnk of links.slice(0, maxCustom)) {
       const href = safeHttpUrl(lnk.url);
       if (!href) continue;
       const lbl = lnk.label || deriveLinkLabel(href);
       const kind = lnk.kind && lnk.kind !== "link" ? lnk.kind : "";
-      wrap.appendChild(
-        h("span", { className: "i-chip", title: href }, [
+      chips.push(
+        h("span", { className: "i-pill i-pill--link", title: href }, [
           h("a", itemLinkProps(item, href), [
             kind ? h("span", { className: "i-chip-kind" }, kind) : null,
             lbl,
-            " ↗",
+            svgIcon(["M7 17L17 7", "M8 7h9v9"], 10),
           ]),
           state.serverOnline
             ? h("button", {
@@ -1629,15 +1661,15 @@
         ])
       );
     }
-    return wrap;
+    return chips;
   }
 
   function buildProgressBar(prog) {
-    return h("div", { className: "i-prog" }, [
-      h("span", { className: "i-prog-lbl", title: prog.label }, prog.label),
+    return h("div", { className: "i-prog-float" }, [
+      h("span", { className: "i-prog-label", title: prog.label }, prog.label),
       prog.hasTotal
         ? h("div", { className: "i-prog-track" }, [
-            h("div", { className: "i-prog-fill", style: `width: ${prog.pct.toFixed(1)}%` }),
+            h("div", { className: "i-prog-bar", style: `width: ${prog.pct.toFixed(1)}%` }),
           ])
         : null,
     ]);
@@ -1647,34 +1679,34 @@
     const typeMeta = TYPE_META[item.type] || { label: item.type, color: "#64748b" };
     const canonStatus = normalizeStatusKey(item.status);
     const stLabel = statusLabel(canonStatus, item.type);
-    const stDate = formatDate(latestStatusDate(item), true);
+    const stDate = formatShortCardDate(latestStatusDate(item));
+    const fullStDate = formatDate(latestStatusDate(item), true);
     const isDiagram = item.thumbnail_kind === "diagram";
     const isBrowserFrame = isArticleSnapshot(item);
-    const wide = isWideCard(item);
+    const aspectKind = cardAspectKind(item);
+    const wide = aspectKind === "wide";
     const thumb = safeThumbPath(item.thumbnail, item.updated_at);
     const isSelected = state.selectedIds.has(item.id);
     const showProgress = canonStatus === "in-progress" ? getProgressDisplay(item) : null;
+    const subtitle = buildCardSubtitle(item);
+    const linkChips = buildCardLinkChips(item, { maxCustom: 0 });
 
-    const metaBits = [
-      item.year ? String(item.year) : "",
-    ].filter(Boolean);
-    const metaRight = item.meta || (item.domain && item.domain !== "wikipedia.org" ? item.domain : "");
-
-    const mediaChildren = [];
+    const frameChildren = [];
     if (thumb) {
-      if (isBrowserFrame && wide) mediaChildren.push(createSafariChrome(item, { compact: true }));
-      mediaChildren.push(h("img", { src: thumb, alt: item.title, loading: "lazy", decoding: "async", draggable: "false" }));
+      if (isBrowserFrame && wide) frameChildren.push(createSafariChrome(item, { compact: true }));
+      frameChildren.push(h("img", { src: thumb, alt: item.title, loading: "lazy", decoding: "async", draggable: "false" }));
     } else {
       const glyph = (item.title || "?").trim().charAt(0).toUpperCase();
-      mediaChildren.push(
+      frameChildren.push(
         h("div", { className: "i-media-empty", style: `--c: ${typeMeta.color}` }, [
           h("span", { className: "i-media-empty-glyph" }, glyph),
           h("span", { className: "i-media-empty-lbl" }, typeMeta.label),
         ])
       );
     }
+
     if (state.serverOnline) {
-      mediaChildren.push(
+      frameChildren.push(
         h("span", {
           className: `select-check${isSelected ? " checked" : ""}`,
           role: "checkbox",
@@ -1689,61 +1721,55 @@
       );
     }
 
-    const mediaEl = h("div", {
-      className: `i-media${isDiagram ? " is-diagram" : ""}${isBrowserFrame && wide ? " has-browser-frame" : ""}`,
-    }, mediaChildren);
+    if (item.rating !== null && item.rating !== undefined) {
+      frameChildren.push(
+        h("span", { className: "i-rating", title: `Rated ${Number(item.rating).toFixed(1)} / 10` }, [
+          `★ ${Number(item.rating).toFixed(1)}`,
+        ])
+      );
+    }
 
-    const metaLineEl = h("div", { className: "i-meta-line" }, [
-      metaBits.length > 0 ? h("span", {}, metaBits.join(" · ")) : null,
-      item.rating !== null && item.rating !== undefined
-        ? h("span", { className: "i-rating-inline" }, [
-            h("span", { className: "star" }, "★"),
-            ` ${Number(item.rating).toFixed(1)} / 10`,
-          ])
-        : null,
-      metaRight ? h("span", { className: "i-meta-text" }, metaRight) : null,
+    frameChildren.push(
+      h("div", { className: "i-overlay" }, [
+        h("span", { className: `i-status-tag st-${canonStatus}` }, [
+          h("span", { className: "i-status-dot" }),
+          stLabel,
+        ]),
+        showProgress ? buildProgressBar(showProgress) : null,
+      ])
+    );
+
+    const frameEl = h("div", {
+      className: `i-frame i-frame--${aspectKind}${isDiagram ? " is-diagram" : ""}${isBrowserFrame && wide ? " has-browser-frame" : ""}`,
+    }, frameChildren);
+
+    const headEl = h("div", { className: "i-head" }, [
+      h("h3", { className: "i-title", title: item.title }, item.title),
+      subtitle ? h("div", { className: "i-subtitle", title: subtitle }, subtitle) : null,
     ]);
 
-    const pillsRow = h("div", { className: "i-pills-row" }, [
-      h("span", { className: "i-type-pill", style: `--c: ${typeMeta.color}` }, [
+    const metaLeftChildren = [
+      h("span", { className: "i-pill i-pill--type", style: `--c: ${typeMeta.color}` }, [
         h("span", { className: "dot" }),
         typeMeta.label,
       ]),
-      h("span", { className: `status-badge st-${canonStatus}` }, stLabel),
-      stDate ? h("span", { className: "i-date" }, stDate) : null,
-    ]);
-
-    const linksEl = buildCardLinkChips(item, { maxCustom: wide ? 3 : 4 });
-    const descEl = item.summary ? h("p", { className: "i-desc" }, item.summary) : null;
-
-    let infoEl;
-    if (wide) {
-      infoEl = h("div", { className: "i-info" }, [
-        h("h3", { className: "i-title", title: item.title }, item.title),
-        h("div", { className: "i-wide-meta-row" }, [metaLineEl, pillsRow]),
-        descEl,
-        h("div", { className: "i-foot" }, [
-          linksEl,
-          showProgress ? buildProgressBar(showProgress) : null,
-        ]),
-      ]);
-    } else {
-      infoEl = h("div", { className: "i-info" }, [
-        h("h3", { className: "i-title", title: item.title }, item.title),
-        metaLineEl,
-        descEl,
-        pillsRow,
-        showProgress ? buildProgressBar(showProgress) : null,
-        h("div", { className: "i-foot" }, [linksEl]),
-      ]);
+    ];
+    if (linkChips.length > 0) {
+      metaLeftChildren.push(h("span", { className: "i-sep", "aria-hidden": "true" }, "•"));
+      for (const chip of linkChips) metaLeftChildren.push(chip);
     }
 
+    const metaEl = h("div", { className: "i-meta" }, [
+      h("div", { className: "i-meta-left" }, metaLeftChildren),
+      stDate ? h("span", { className: "i-date", title: fullStDate }, stDate) : null,
+    ]);
+
     const card = h("article", {
-      className: `i-card ${wide ? "i-card--wide" : "i-card--split"}${isSelected ? " is-selected" : ""}${showProgress ? " has-progress" : ""}`,
+      className: `i-card i-card--${aspectKind}${isSelected ? " is-selected" : ""}${showProgress ? " has-progress" : ""}`,
       role: "button",
       tabindex: "0",
       draggable: state.serverOnline ? "true" : "false",
-      dataset: { itemId: item.id },
+      dataset: { itemId: item.id, aspect: aspectKind },
       onDragstart: (e) => onItemDragStart(e, item.id),
       onDragend: onItemDragEnd,
       onKeydown: (e) => {
@@ -1766,7 +1792,7 @@
         }
         openModal(item.id);
       },
-    }, [mediaEl, infoEl]);
+    }, [frameEl, headEl, metaEl]);
     return card;
   }
 
@@ -1854,9 +1880,61 @@
     return wrap;
   }
 
+  function computeColumnCount(containerEl) {
+    const measured =
+      (containerEl && containerEl.clientWidth) ||
+      (els.catalogContainer && els.catalogContainer.clientWidth) ||
+      (els.mainScroll && els.mainScroll.clientWidth - 48) ||
+      window.innerWidth - 300;
+    const width = Math.max(240, measured);
+    const gap = width < 560 ? 14 : 24;
+    const zoom = state.cardZoom || 1;
+    const targetColW = 248 * zoom;
+    let cols = Math.floor((width + gap) / (targetColW + gap));
+    if (width >= 460 && cols < 2) cols = 2;
+    return Math.max(1, Math.min(6, cols));
+  }
+
+  function layoutMasonryGrid(grid, force = false) {
+    const cards = grid._cards;
+    if (!Array.isArray(cards) || cards.length === 0) return;
+    const colCount = computeColumnCount(grid);
+    if (!force && grid._colCount === colCount) return;
+    grid._colCount = colCount;
+    grid.innerHTML = "";
+
+    const cols = [];
+    const heights = [];
+    for (let i = 0; i < colCount; i++) {
+      const col = h("div", { className: "cards-col" });
+      cols.push(col);
+      heights.push(0);
+      grid.appendChild(col);
+    }
+
+    for (const card of cards) {
+      const aspect = card.dataset.aspect || "tall";
+      const weight = aspect === "wide" ? 0.625 : aspect === "square" ? 1.0 : 1.5;
+      let shortestIdx = 0;
+      for (let i = 1; i < colCount; i++) {
+        if (heights[i] < heights[shortestIdx]) shortestIdx = i;
+      }
+      cols[shortestIdx].appendChild(card);
+      heights[shortestIdx] += weight + 0.36;
+    }
+  }
+
+  function relayoutAllGrids(force = false) {
+    if (!els.catalogContainer) return;
+    const grids = els.catalogContainer.querySelectorAll(".cards-cols");
+    for (const g of grids) layoutMasonryGrid(g, force);
+  }
+
   function renderGrid(items) {
-    const grid = h("div", { className: "cards-grid" });
-    for (const it of items) grid.appendChild(createCard(it));
+    const grid = h("div", { className: "cards-cols" });
+    const cards = items.map((it) => createCard(it));
+    grid._cards = cards;
+    layoutMasonryGrid(grid, true);
     return grid;
   }
 
@@ -2029,6 +2107,7 @@
     if (els.zoomResetBtn) els.zoomResetBtn.textContent = `${Math.round(clamped * 100)}%`;
     if (els.zoomOutBtn) els.zoomOutBtn.disabled = clamped <= 0.4;
     if (els.zoomInBtn) els.zoomInBtn.disabled = clamped >= 2.0;
+    relayoutAllGrids();
     if (persist) {
       const save = () => {
         try { localStorage.setItem("bookmarks-card-zoom-v2", String(clamped)); } catch {}
@@ -4009,6 +4088,7 @@
     });
     window.addEventListener("resize", () => {
       evaluateSlimHero();
+      relayoutAllGrids();
     });
 
     // Detail modal buttons
