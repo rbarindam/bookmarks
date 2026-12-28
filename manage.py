@@ -249,8 +249,6 @@ STATUS_ALIASES = {
     "keep": "bookmarked",
 }
 
-VALID_LINK_KINDS = {"link", "buy", "watch", "read", "listen"}
-
 LINK_LABEL_EXACT = {
     "amzn.in": "amazon",
     "amzn.to": "amazon",
@@ -1018,20 +1016,6 @@ def derive_link_label(url: str) -> str:
     if len(parts) >= 2:
         return parts[-2]
     return host
-
-
-def normalize_custom_link(raw_url: str, label: str = "", kind: str = "link") -> Dict[str, str]:
-    clean_url = (raw_url or "").strip()
-    parsed = urllib.parse.urlsplit(clean_url)
-    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
-        raise CatalogError(f"Invalid link URL '{raw_url}': only http:// and https:// URLs are supported.")
-    clean_label = re.sub(r"\s+", " ", (label or "").strip())
-    if not clean_label:
-        clean_label = derive_link_label(clean_url)
-    clean_kind = (kind or "link").strip().lower()
-    if clean_kind not in VALID_LINK_KINDS:
-        clean_kind = "link"
-    return {"url": clean_url, "label": clean_label[:32], "kind": clean_kind}
 
 
 def _history_date_key(entry: Dict[str, Any]) -> str:
@@ -4659,15 +4643,6 @@ def cmd_add(args: argparse.Namespace) -> int:
             status_dt = getattr(args, "status_date", None) or getattr(args, "date", None)
             if record_status_change(existing, existing.get("status") or status, at=status_dt, note=getattr(args, "status_note", "") or ""):
                 changed_fields.append("status_history")
-        if getattr(args, "add_link", None):
-            links = list(existing.get("links") or [])
-            for raw_lnk in args.add_link:
-                lnk = normalize_custom_link(raw_lnk)
-                if not any(x.get("url") == lnk["url"] for x in links):
-                    links.append(lnk)
-            if links != (existing.get("links") or []):
-                existing["links"] = links
-                changed_fields.append("links")
         if display_url and not existing.get("url"):
             _maybe_update("url", display_url)
             _maybe_update("normalized_url", norm_url)
@@ -4922,11 +4897,6 @@ def cmd_add(args: argparse.Namespace) -> int:
     status_ts = parse_flexible_date(getattr(args, "status_date", None) or getattr(args, "date", None)) if (getattr(args, "status_date", None) or getattr(args, "date", None)) else added_ts
     raw_summary = (args.summary or enriched.get("summary") or "").strip()
     final_summary = raw_summary if args.summary else clean_summary(raw_summary, max_len=320)
-    init_links: List[Dict[str, str]] = []
-    for raw_lnk in getattr(args, "add_link", None) or []:
-        lnk = normalize_custom_link(raw_lnk)
-        if not any(x["url"] == lnk["url"] for x in init_links):
-            init_links.append(lnk)
     init_hist: List[Dict[str, str]] = [{"status": status, "at": status_ts}]
     if getattr(args, "status_note", None):
         init_hist[0]["note"] = str(args.status_note).strip()
@@ -4942,7 +4912,6 @@ def cmd_add(args: argparse.Namespace) -> int:
         "url": final_url,
         "normalized_url": final_norm_url,
         "external_id": final_ext_id,
-        "links": init_links,
         "year": year if year is not None else enriched.get("year"),
         "rating": round(rating, 1) if rating is not None else enriched.get("rating"),
         "meta": (args.meta or enriched.get("meta") or "").strip(),
@@ -5112,21 +5081,6 @@ def cmd_edit(args: argparse.Namespace) -> int:
 
     if getattr(args, "added_at", None):
         _set("added_at", parse_flexible_date(args.added_at))
-
-    if getattr(args, "add_link", None) or getattr(args, "remove_link", None):
-        cur_links = list(match.get("links") or [])
-        for raw_lnk in getattr(args, "add_link", None) or []:
-            lnk = normalize_custom_link(raw_lnk)
-            if not any(x.get("url") == lnk["url"] for x in cur_links):
-                cur_links.append(lnk)
-        for drop_pat in getattr(args, "remove_link", None) or []:
-            pat = drop_pat.strip().lower()
-            cur_links = [
-                x for x in cur_links
-                if pat not in (x.get("label") or "").lower() and pat not in (x.get("url") or "").lower()
-            ]
-        if cur_links != (match.get("links") or []):
-            _set("links", cur_links)
 
     if args.clear_year:
         _set("year", None)
@@ -6091,66 +6045,6 @@ def reorder_status_history(item_id: str, order: List[int]) -> Dict[str, Any]:
     }
 
 
-def cmd_link(args: argparse.Namespace) -> int:
-    ensure_catalog_files()
-    items = load_catalog()["items"]
-    match, ambiguous = resolve_target(items, args.target)
-    if ambiguous:
-        return _print_ambiguous(args.target, ambiguous)
-    if not match:
-        print(json.dumps({"ok": False, "status": "not-found", "target": args.target}, indent=2))
-        return 1
-    before_items = load_catalog()["items"]
-    cur_links = list(match.get("links") or [])
-    changed = False
-
-    if args.action == "add":
-        lnk = normalize_custom_link(args.value, label=args.label or "", kind=args.kind or "link")
-        existing_idx = next((i for i, x in enumerate(cur_links) if x.get("url") == lnk["url"]), None)
-        if existing_idx is not None:
-            if cur_links[existing_idx] != lnk:
-                cur_links[existing_idx] = lnk
-                changed = True
-        else:
-            cur_links.append(lnk)
-            changed = True
-    elif args.action == "remove":
-        val = args.value.strip()
-        if val.isdigit() and 0 <= int(val) < len(cur_links):
-            cur_links.pop(int(val))
-            changed = True
-        else:
-            pat = val.lower()
-            kept = [
-                x for x in cur_links
-                if pat not in (x.get("label") or "").lower() and pat not in (x.get("url") or "").lower()
-            ]
-            if len(kept) != len(cur_links):
-                cur_links = kept
-                changed = True
-    else:
-        raise CatalogError(f"Unknown link action '{args.action}'.")
-
-    if changed:
-        match["links"] = cur_links
-        match["updated_at"] = now_iso()
-        push_undo_snapshot(f"Update links on '{match['title']}'", before_items)
-        save_catalog(items)
-    print(
-        json.dumps(
-            {
-                "ok": True,
-                "status": "updated" if changed else "unchanged",
-                "id": match["id"],
-                "title": match["title"],
-                "links": match.get("links") or [],
-            },
-            indent=2,
-        )
-    )
-    return 0
-
-
 def migrate_v2(dry_run: bool = False) -> Dict[str, Any]:
     """Idempotently migrate v1 Wishlist/Bookmarks schema to v2 unified Bookmark model."""
     ensure_catalog_files()
@@ -6174,10 +6068,6 @@ def migrate_v2(dry_run: bool = False) -> Dict[str, Any]:
         if new_status != old_status:
             it["status"] = new_status
             item_changes.append(f"status: {old_status} -> {new_status}")
-
-        if "links" not in it or not isinstance(it.get("links"), list):
-            it["links"] = []
-            item_changes.append("links: []")
 
         if not it.get("status_history"):
             # Try recovering an explicit past date mentioned in personal note (e.g., "Watched on Nov 3rd")
@@ -6685,7 +6575,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--status-date", help="Specific date for the status entry.")
     p_add.add_argument("--status-note", help="Optional note for the initial status history entry.")
     p_add.add_argument("--added-at", help="Specific date when item was added.")
-    p_add.add_argument("--add-link", action="append", help="Attach a custom watch/purchase/extra URL (auto-shortened label).")
     p_add.add_argument("--year", type=int, help="Release year (for movies/series/anime).")
     p_add.add_argument("--rating", type=float, help="Personal or reference rating (0-10).")
     p_add.add_argument("--meta", help="Short metadata string, e.g. '2h 44m · Sci-Fi' or '12 eps · Studio'.")
@@ -6727,8 +6616,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_edit.add_argument("--status-date", help="Custom date for the status change (YYYY-MM-DD, 'yesterday', '2 days ago', 'Nov 3rd').")
     p_edit.add_argument("--status-note", help="Optional note for the status history entry.")
     p_edit.add_argument("--added-at", help="Update added date (YYYY-MM-DD or flexible date).")
-    p_edit.add_argument("--add-link", action="append", help="Add a custom link URL (label auto-shortened).")
-    p_edit.add_argument("--remove-link", action="append", help="Remove custom link(s) matching label or URL fragment.")
     p_edit.add_argument("--year", type=int)
     p_edit.add_argument("--clear-year", action="store_true")
     p_edit.add_argument("--rating", type=float)
@@ -6857,14 +6744,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_hist.add_argument("--date", help="Date for added/edited entry.")
     p_hist.add_argument("--note", help="Optional note for added/edited entry.")
     p_hist.set_defaults(func=cmd_history)
-
-    p_lnk = sub.add_parser("link", help="Add or remove shortened custom links (watch/buy/read/listen).")
-    p_lnk.add_argument("action", choices=["add", "remove"])
-    p_lnk.add_argument("target", help="Entry ID, title, or URL.")
-    p_lnk.add_argument("value", help="URL (for add) or label/URL fragment/index (for remove).")
-    p_lnk.add_argument("--label", help="Optional custom short label (auto-derived from URL if omitted).")
-    p_lnk.add_argument("--kind", default="link", choices=sorted(VALID_LINK_KINDS))
-    p_lnk.set_defaults(func=cmd_link)
 
     p_mig = sub.add_parser("migrate", help="Idempotently migrate catalog to latest schema (v3 with progress tracking).")
     p_mig.add_argument("--dry-run", action="store_true")

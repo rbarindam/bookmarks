@@ -170,19 +170,6 @@ class ManageV2Tests(unittest.TestCase):
         self.assertEqual(manage.derive_link_label("https://en.wikipedia.org/wiki/Hidden_Figures"), "wikipedia")
         self.assertEqual(manage.derive_link_label("https://shop.example.co.in/item"), "example")
 
-        _, added = self.run_cli([
-            "add", "--type", "book", "--title", "Deep Work", "--no-fetch",
-        ])
-        code, lnk = self.run_cli(["link", "add", added["id"], "https://amzn.in/d/05ObXmTs", "--kind", "buy"])
-        self.assertEqual(code, 0)
-        self.assertEqual(lnk["links"][0]["label"], "amazon")
-        self.assertEqual(lnk["links"][0]["url"], "https://amzn.in/d/05ObXmTs")
-        self.assertEqual(lnk["links"][0]["kind"], "buy")
-
-        code, rm = self.run_cli(["link", "remove", added["id"], "amazon"])
-        self.assertEqual(code, 0)
-        self.assertEqual(rm["links"], [])
-
     def test_clean_summary_never_cuts_mid_word(self):
         long_text = (
             "Hidden Figures is a 2016 American biographical drama film directed by Theodore Melfi. "
@@ -334,7 +321,6 @@ class ManageV2Tests(unittest.TestCase):
         self.assertEqual(by_id["m1"]["folder"], "Movies")
         self.assertEqual(by_id["m1"]["status"], "complete")
         self.assertTrue(by_id["m1"]["status_updated_at"].startswith("2026-11-03"))
-        self.assertEqual(by_id["m1"]["links"], [])
         self.assertEqual(by_id["v1"]["folder"], "Videos/Tech")
         self.assertEqual(by_id["v1"]["status"], "bookmarked")
 
@@ -401,7 +387,6 @@ class ManageV2Tests(unittest.TestCase):
             "--status", "watched", "--date", "2026-11-01",
             "--notes", "Waiting for season 2",
             "--url", "https://www.crunchyroll.com/series/GDKHZEJ0K/solo-leveling",
-            "--add-link", "https://amzn.in/d/05ObXmTs",
             "--no-fetch",
         ])
         fake_info = {
@@ -423,7 +408,6 @@ class ManageV2Tests(unittest.TestCase):
         self.assertEqual(item["notes"], "Waiting for season 2")
         self.assertEqual(item["status"], "complete")
         self.assertTrue(item["status_updated_at"].startswith("2026-11-01"))
-        self.assertEqual(item["links"][0]["label"], "amazon")
         self.assertEqual(item["url"], "https://www.crunchyroll.com/series/GDKHZEJ0K/solo-leveling")
 
     def test_apple_music_preview_and_type_inference(self):

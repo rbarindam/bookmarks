@@ -316,11 +316,6 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                         argv += ["--stack", joined]
                 elif isinstance(stack, str) and stack.strip():
                     argv += ["--stack", stack.strip()]
-                for lnk in body.get("links") or []:
-                    if isinstance(lnk, dict) and lnk.get("url"):
-                        argv += ["--add-link", str(lnk["url"]).strip()]
-                    elif isinstance(lnk, str) and lnk.strip():
-                        argv += ["--add-link", lnk.strip()]
                 if body.get("nsfw") is True:
                     argv.append("--nsfw")
                 elif body.get("nsfw") is False:
@@ -331,17 +326,6 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                 before_items = manage.load_catalog()["items"]
                 code, res = manage.run_cli_capture(argv)
                 if code == 0 and res.get("status") == "created":
-                    # Apply custom labels/kinds on any links passed at creation time
-                    custom_links = body.get("links") or []
-                    if any(isinstance(x, dict) and (x.get("label") or x.get("kind")) for x in custom_links):
-                        for x in custom_links:
-                            if isinstance(x, dict) and x.get("url"):
-                                l_argv = ["link", "add", res["id"], str(x["url"]).strip()]
-                                if x.get("label"):
-                                    l_argv += ["--label", str(x["label"]).strip()]
-                                if x.get("kind"):
-                                    l_argv += ["--kind", str(x["kind"]).strip()]
-                                manage.run_cli_capture(l_argv)
                     if isinstance(body.get("progress"), dict) and body["progress"]:
                         try:
                             manage.update_item_progress(res["id"], body["progress"])
@@ -414,23 +398,6 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                     argv += ["--date", str(body["date"]).strip()]
                 if body.get("note"):
                     argv += ["--note", str(body["note"]).strip()]
-                code, res = manage.run_cli_capture(argv)
-                self._send_json(200 if code == 0 else 400, {**res, "undo": manage.get_undo_info()})
-                return
-
-            # Add custom link
-            m = re.match(r"^/api/items/([^/]+)/links$", path)
-            if m:
-                item_id = m.group(1)
-                url = str(body.get("url") or "").strip()
-                if not url:
-                    self._send_json(400, {"ok": False, "error": "Missing 'url'."})
-                    return
-                argv = ["link", "add", item_id, url]
-                if body.get("label"):
-                    argv += ["--label", str(body["label"]).strip()]
-                if body.get("kind"):
-                    argv += ["--kind", str(body["kind"]).strip()]
                 code, res = manage.run_cli_capture(argv)
                 self._send_json(200 if code == 0 else 400, {**res, "undo": manage.get_undo_info()})
                 return
@@ -718,14 +685,6 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
             if m:
                 item_id, idx = m.group(1), m.group(2)
                 code, res = manage.run_cli_capture(["history", item_id, "--delete-index", idx])
-                self._send_json(200 if code == 0 else 400, {**res, "undo": manage.get_undo_info()})
-                return
-
-            m = re.match(r"^/api/items/([^/]+)/links/(.+)$", path)
-            if m:
-                item_id = m.group(1)
-                match_val = m.group(2)
-                code, res = manage.run_cli_capture(["link", "remove", item_id, match_val])
                 self._send_json(200 if code == 0 else 400, {**res, "undo": manage.get_undo_info()})
                 return
 

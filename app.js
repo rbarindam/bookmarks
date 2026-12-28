@@ -224,8 +224,9 @@
     showAddHistoryForm: false,
     draggingHistoryIdx: null,
     editingHistoryIdx: null,
-    showAddLinkForm: false,
     showSeasonsEditor: false,
+    showPagesEditor: false,
+    showTimeEditor: false,
     currentFiltered: [],
     allMatching: [],
     selectedIds: new Set(),
@@ -829,7 +830,6 @@
           it.meta, it.summary, it.notes, it.domain, it.url,
           it.year ? String(it.year) : "",
           ...(it.tags || []),
-          ...((it.links || []).map((l) => `${l.label} ${l.url}`)),
         ].join(" ").toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -1655,7 +1655,7 @@
     return "";
   }
 
-  function buildCardLinkChips(item, { maxCustom = 0 } = {}) {
+  function buildCardLinkChips(item) {
     const chips = [];
     const primaryUrl = safeHttpUrl(item.url);
     if (primaryUrl) {
@@ -1666,43 +1666,6 @@
             pLbl,
             svgIcon(["M7 17L17 7", "M8 7h9v9"], 10),
           ]),
-        ])
-      );
-    }
-    const links = maxCustom > 0 && Array.isArray(item.links) ? item.links : [];
-    for (const lnk of links.slice(0, maxCustom)) {
-      const href = safeHttpUrl(lnk.url);
-      if (!href) continue;
-      const lbl = lnk.label || deriveLinkLabel(href);
-      const kind = lnk.kind && lnk.kind !== "link" ? lnk.kind : "";
-      chips.push(
-        h("span", { className: "i-pill i-pill--link", title: href }, [
-          h("a", itemLinkProps(item, href), [
-            kind ? h("span", { className: "i-chip-kind" }, kind) : null,
-            lbl,
-            svgIcon(["M7 17L17 7", "M8 7h9v9"], 10),
-          ]),
-          state.serverOnline
-            ? h("button", {
-                type: "button",
-                className: "i-chip-del",
-                title: `Remove ${lbl} link`,
-                "aria-label": `Remove ${lbl} link`,
-                onClick: async (e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/links/${encodeURIComponent(href)}`, {
-                    method: "DELETE",
-                  });
-                  if (data.ok) {
-                    showToast(`Removed ${lbl} link`);
-                    await reloadCatalog();
-                  } else {
-                    showToast(data.error || "Could not remove link", true);
-                  }
-                },
-              }, "×")
-            : null,
         ])
       );
     }
@@ -1734,7 +1697,7 @@
     const isSelected = state.selectedIds.has(item.id);
     const showProgress = canonStatus === "in-progress" ? getProgressDisplay(item) : null;
     const subtitle = buildCardSubtitle(item);
-    const linkChips = buildCardLinkChips(item, { maxCustom: 0 });
+    const linkChips = buildCardLinkChips(item);
 
     const frameChildren = [];
     if (thumb) {
@@ -1824,7 +1787,7 @@
         }
       },
       onClick: (e) => {
-        if (e.target.closest("a, .i-chip-del, .select-check")) return;
+        if (e.target.closest("a, .select-check")) return;
         if (e.metaKey || e.ctrlKey) {
           e.preventDefault();
           toggleItemSelection(item.id);
@@ -2209,8 +2172,9 @@
     state.showAddHistoryForm = false;
     state.draggingHistoryIdx = null;
     state.editingHistoryIdx = null;
-    state.showAddLinkForm = false;
     state.showSeasonsEditor = false;
+    state.showPagesEditor = false;
+    state.showTimeEditor = false;
     renderModal(item);
     els.detailModal.hidden = false;
     document.body.style.overflow = "hidden";
@@ -2228,8 +2192,9 @@
     state.showAddHistoryForm = false;
     state.draggingHistoryIdx = null;
     state.editingHistoryIdx = null;
-    state.showAddLinkForm = false;
     state.showSeasonsEditor = false;
+    state.showPagesEditor = false;
+    state.showTimeEditor = false;
     els.detailModal.hidden = true;
     els.modalCard.classList.remove("zoomed");
     document.body.style.overflow = "";
@@ -2245,8 +2210,9 @@
     state.modalMode = "view";
     state.modalZoomed = false;
     state.editingHistoryIdx = null;
-    state.showAddLinkForm = false;
     state.showSeasonsEditor = false;
+    state.showPagesEditor = false;
+    state.showTimeEditor = false;
     renderModal(next);
   }
 
@@ -2304,37 +2270,77 @@
       }
       if (state.serverOnline) {
         const curIn = h("input", {
-          className: "mini-input",
+          className: "mini-input time-num-input",
           type: "text",
-          style: "width: 112px; font-family: var(--font-mono);",
-          placeholder: "e.g. 12:45",
+          placeholder: "12:45",
+          "aria-label": "Current time",
           value: curS !== null && curS !== undefined ? formatSecondsClock(curS, { forceHours: forceH }) : "",
         });
-        const totIn = h("input", {
-          className: "mini-input",
-          type: "text",
-          style: "width: 112px; font-family: var(--font-mono);",
-          placeholder: "Auto / 2:07:00",
-          value: totS ? formatSecondsClock(totS, { forceHours: totS >= 3600 }) : "",
+        const saveCurrentTime = async () => {
+          const c = parseDurationInput(curIn.value);
+          if (Number.isNaN(c)) { showToast("Use time like 3:45, 1:12:00, or 45m", true); return; }
+          await saveProgress(item, { current_seconds: c });
+        };
+        curIn.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); saveCurrentTime(); }
         });
-        const saveBtn = h("button", {
-          type: "button",
-          className: "mini-btn primary",
-          onClick: async () => {
-            const c = parseDurationInput(curIn.value);
-            const t = parseDurationInput(totIn.value);
-            if (Number.isNaN(c)) { showToast("Use time like 3:45, 1:12:00, or 45m", true); return; }
-            if (Number.isNaN(t)) { showToast("Use duration like 12:45, 2:07:00, or 127m", true); return; }
-            await saveProgress(item, { current_seconds: c, total_seconds: t });
-          },
-        }, "Save");
         section.appendChild(
-          h("div", { className: "prog-controls-row" }, [
-            h("div", { className: "prog-field" }, [h("label", {}, "Watched / Time"), curIn]),
-            h("div", { className: "prog-field" }, [h("label", {}, "Total Duration"), totIn]),
-            saveBtn,
+          h("div", { className: "prog-controls-row prog-compact-row" }, [
+            h("span", { className: "prog-inline-label" }, "Time"),
+            curIn,
+            totS ? h("span", { className: "prog-panel-sub" }, `/ ${formatSecondsClock(totS, { forceHours: totS >= 3600 })}`) : null,
+            h("button", {
+              type: "button",
+              className: "circle-action-btn is-confirm",
+              title: "Save progress",
+              "aria-label": "Save progress",
+              onClick: saveCurrentTime,
+            }, [svgIcon(["M20 6L9 17l-5-5"], 14)]),
+            h("button", {
+              type: "button",
+              className: "modal-section-toggle",
+              style: "margin-left: auto;",
+              onClick: () => {
+                state.showTimeEditor = !state.showTimeEditor;
+                renderModal(item);
+              },
+            }, state.showTimeEditor ? "Done" : "Edit duration"),
           ])
         );
+
+        if (state.showTimeEditor) {
+          const totIn = h("input", {
+            className: "mini-input time-num-input",
+            type: "text",
+            placeholder: "2:07:00",
+            "aria-label": "Total duration",
+            value: totS ? formatSecondsClock(totS, { forceHours: totS >= 3600 }) : "",
+          });
+          const saveTotalTime = async () => {
+            const t = parseDurationInput(totIn.value);
+            if (Number.isNaN(t)) { showToast("Use duration like 12:45, 2:07:00, or 127m", true); return; }
+            state.showTimeEditor = false;
+            await saveProgress(item, { total_seconds: t }, "Duration updated");
+          };
+          totIn.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") { e.preventDefault(); saveTotalTime(); }
+          });
+          section.appendChild(
+            h("div", { className: "seasons-editor" }, [
+              h("div", { className: "prog-controls-row prog-compact-row" }, [
+                h("span", { className: "prog-inline-label" }, "Total duration"),
+                totIn,
+                h("button", {
+                  type: "button",
+                  className: "circle-action-btn is-confirm",
+                  title: "Save total duration",
+                  "aria-label": "Save total duration",
+                  onClick: saveTotalTime,
+                }, [svgIcon(["M20 6L9 17l-5-5"], 14)]),
+              ]),
+            ])
+          );
+        }
       }
       return section;
     }
@@ -2426,36 +2432,49 @@
       }
 
       if (state.serverOnline) {
-        const epInput = h("input", { type: "number", min: 0, max: 9999, value: String(curE), "aria-label": "Episodes watched" });
+        const epInput = h("input", {
+          type: "number",
+          className: "mini-input no-spin ep-num-input",
+          min: 0,
+          max: seasonEps || 9999,
+          value: String(curE),
+          "aria-label": "Episodes watched",
+          onKeydown: (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitEp(parseInt(epInput.value, 10) || 0);
+            }
+          },
+        });
         const commitEp = async (nextEp) => {
           const clamped = seasonEps ? Math.min(seasonEps, Math.max(0, nextEp)) : Math.max(0, nextEp);
           await saveProgress(item, { current_season: curS, current_episode: clamped }, `S${curS} · Ep ${clamped} saved`);
         };
         section.appendChild(
-          h("div", { className: "prog-controls-row", style: "align-items: center;" }, [
-            h("div", { className: "ep-stepper" }, [
-              h("button", { type: "button", title: "Previous episode", onClick: () => commitEp(curE - 1) }, "−"),
-              epInput,
-              h("button", { type: "button", title: "Next episode", onClick: () => commitEp(curE + 1) }, "+"),
-            ]),
+          h("div", { className: "prog-controls-row prog-compact-row" }, [
+            epInput,
             h("span", { className: "prog-panel-sub" }, seasonEps ? `of ${seasonEps} in S${curS}` : `in S${curS}`),
             h("button", {
               type: "button",
-              className: "mini-btn primary",
+              className: "circle-action-btn is-confirm",
+              title: "Save episode progress",
+              "aria-label": "Save episode progress",
               onClick: () => commitEp(parseInt(epInput.value, 10) || 0),
-            }, "Save"),
-            h("button", {
-              type: "button",
-              className: "mini-btn",
-              title: activeDone ? `Mark Season ${curS} unwatched` : `Mark Season ${curS} watched`,
-              onClick: async () => {
-                if (activeDone) {
-                  await saveProgress(item, { current_season: curS, completed: false, reset_episodes: true }, `S${curS} reset`);
-                } else {
-                  await saveProgress(item, { current_season: curS, completed: true }, `S${curS} marked watched`);
-                }
-              },
-            }, activeDone ? `Reset S${curS}` : `Mark S${curS} watched`),
+            }, [svgIcon(["M20 6L9 17l-5-5"], 14)]),
+            activeDone
+              ? h("button", {
+                  type: "button",
+                  className: "circle-action-btn is-neutral",
+                  title: `Reset S${curS}`,
+                  "aria-label": `Reset S${curS}`,
+                  onClick: () => saveProgress(item, { current_season: curS, completed: false, reset_episodes: true }, `S${curS} reset`),
+                }, [svgIcon(["M3 7v6h6", "M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"], 13)])
+              : h("button", {
+                  type: "button",
+                  className: "mini-btn",
+                  title: `Mark Season ${curS} watched`,
+                  onClick: () => saveProgress(item, { current_season: curS, completed: true }, `S${curS} marked watched`),
+                }, `Mark S${curS} watched`),
             h("button", {
               type: "button",
               className: "modal-section-toggle",
@@ -2519,6 +2538,8 @@
                         return out;
                       });
                     state.showSeasonsEditor = false;
+    state.showPagesEditor = false;
+    state.showTimeEditor = false;
                     await saveProgress(item, { seasons: cleaned, current_season: curS }, "Seasons updated");
                   },
                 }, "Save seasons"),
@@ -2554,80 +2575,106 @@
 
       if (state.serverOnline) {
         const prefCurIn = h("input", {
-          className: "mini-input",
+          className: "mini-input page-num-input",
           type: "text",
-          placeholder: "e.g. xii",
+          placeholder: "xii",
+          "aria-label": "Preface pages read (Roman)",
           value: curPref !== null && curPref !== undefined && curPref > 0 ? intToRoman(curPref) : (curPref === 0 ? "0" : ""),
         });
-        const prefTotIn = h("input", {
-          className: "mini-input",
-          type: "text",
-          placeholder: "e.g. xxiv",
-          value: totPref ? intToRoman(totPref) : "",
-        });
         const pageCurIn = h("input", {
-          className: "mini-input",
+          className: "mini-input no-spin page-num-input",
           type: "number",
           min: 0,
-          placeholder: "e.g. 42",
+          placeholder: "42",
+          "aria-label": "Main pages read",
           value: curPage !== null && curPage !== undefined ? String(curPage) : "",
         });
-        const pageTotIn = h("input", {
-          className: "mini-input",
-          type: "number",
-          min: 1,
-          placeholder: "Auto / 440",
-          value: totPage ?? "",
-        });
+        const saveCurrentPages = async () => {
+          const cp = parseRomanOrInt(prefCurIn.value, { allowZero: true });
+          if (Number.isNaN(cp)) { showToast("Preface read must be a Roman numeral (xii) or number", true); return; }
+          const mp = pageCurIn.value !== "" ? parseInt(pageCurIn.value, 10) : null;
+          await saveProgress(item, { current_preface: cp, current_page: mp });
+        };
+        for (const inp of [prefCurIn, pageCurIn]) {
+          inp.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") { e.preventDefault(); saveCurrentPages(); }
+          });
+        }
 
         section.appendChild(
-          h("div", { className: "book-dual-grid" }, [
-            h("div", { className: "book-track-box" }, [
-              h("div", { className: "book-track-head" }, [
-                h("span", {}, "Preface (Roman)"),
-                h("span", { className: "prog-panel-sub" }, "i, iv, xii…"),
-              ]),
-              h("div", { className: "book-track-inputs" }, [
-                prefCurIn,
-                h("span", { className: "prog-panel-sub" }, "/"),
-                prefTotIn,
-              ]),
-            ]),
-            h("div", { className: "book-track-box" }, [
-              h("div", { className: "book-track-head" }, [
-                h("span", {}, "Main Pages"),
-                h("span", { className: "prog-panel-sub" }, "1, 2, 3…"),
-              ]),
-              h("div", { className: "book-track-inputs" }, [
-                pageCurIn,
-                h("span", { className: "prog-panel-sub" }, "/"),
-                pageTotIn,
-              ]),
-            ]),
-          ])
-        );
-        section.appendChild(
-          h("div", { className: "prog-controls-row" }, [
+          h("div", { className: "prog-controls-row prog-compact-row" }, [
+            h("span", { className: "prog-inline-label" }, "Preface"),
+            prefCurIn,
+            totPref ? h("span", { className: "prog-panel-sub" }, `/ ${intToRoman(totPref)}`) : null,
+            h("span", { className: "prog-inline-label", style: "margin-left: 6px;" }, "Page"),
+            pageCurIn,
+            totPage ? h("span", { className: "prog-panel-sub" }, `/ ${totPage}`) : null,
             h("button", {
               type: "button",
-              className: "mini-btn primary",
-              onClick: async () => {
-                const cp = parseRomanOrInt(prefCurIn.value, { allowZero: true });
-                const tp = parseRomanOrInt(prefTotIn.value, { allowZero: false });
-                if (Number.isNaN(cp)) { showToast("Preface read must be a Roman numeral (xii) or number", true); return; }
-                if (Number.isNaN(tp)) { showToast("Preface total must be a Roman numeral (xxiv) or number", true); return; }
-                const mp = pageCurIn.value !== "" ? parseInt(pageCurIn.value, 10) : null;
-                const mt = pageTotIn.value !== "" ? parseInt(pageTotIn.value, 10) : null;
-                await saveProgress(item, {
-                  current_preface: cp,
-                  total_preface: tp,
-                  current_page: mp,
-                  total_pages: mt,
-                });
+              className: "circle-action-btn is-confirm",
+              title: "Save reading progress",
+              "aria-label": "Save reading progress",
+              onClick: saveCurrentPages,
+            }, [svgIcon(["M20 6L9 17l-5-5"], 14)]),
+            h("button", {
+              type: "button",
+              className: "modal-section-toggle",
+              style: "margin-left: auto;",
+              onClick: () => {
+                state.showPagesEditor = !state.showPagesEditor;
+                renderModal(item);
               },
-            }, "Save reading progress"),
+            }, state.showPagesEditor ? "Done" : "Edit pages"),
           ])
         );
+
+        if (state.showPagesEditor) {
+          const prefTotIn = h("input", {
+            className: "mini-input page-num-input",
+            type: "text",
+            placeholder: "xxiv",
+            "aria-label": "Total preface pages (Roman)",
+            value: totPref ? intToRoman(totPref) : "",
+          });
+          const pageTotIn = h("input", {
+            className: "mini-input no-spin page-num-input",
+            type: "number",
+            min: 1,
+            placeholder: "440",
+            "aria-label": "Total main pages",
+            value: totPage ?? "",
+          });
+          const saveTotals = async () => {
+            const tp = parseRomanOrInt(prefTotIn.value, { allowZero: false });
+            if (Number.isNaN(tp)) { showToast("Preface total must be a Roman numeral (xxiv) or number", true); return; }
+            const mt = pageTotIn.value !== "" ? parseInt(pageTotIn.value, 10) : null;
+            state.showPagesEditor = false;
+    state.showTimeEditor = false;
+            await saveProgress(item, { total_preface: tp, total_pages: mt }, "Page totals updated");
+          };
+          for (const inp of [prefTotIn, pageTotIn]) {
+            inp.addEventListener("keydown", (e) => {
+              if (e.key === "Enter") { e.preventDefault(); saveTotals(); }
+            });
+          }
+          section.appendChild(
+            h("div", { className: "seasons-editor" }, [
+              h("div", { className: "prog-controls-row prog-compact-row" }, [
+                h("span", { className: "prog-inline-label" }, "Total preface"),
+                prefTotIn,
+                h("span", { className: "prog-inline-label", style: "margin-left: 6px;" }, "Total pages"),
+                pageTotIn,
+                h("button", {
+                  type: "button",
+                  className: "circle-action-btn is-confirm",
+                  title: "Save page totals",
+                  "aria-label": "Save page totals",
+                  onClick: saveTotals,
+                }, [svgIcon(["M20 6L9 17l-5-5"], 14)]),
+              ]),
+            ])
+          );
+        }
       }
       return section;
     }
@@ -2818,107 +2865,6 @@
       }
     }
     section.appendChild(list);
-    return section;
-  }
-
-  function buildLinksSection(item) {
-    const links = Array.isArray(item.links) ? item.links : [];
-    const pills = h("div", { className: "links-pills" });
-    for (const lnk of links) {
-      const href = safeHttpUrl(lnk.url);
-      if (!href) continue;
-      const lbl = lnk.label || deriveLinkLabel(href);
-      const kind = lnk.kind && lnk.kind !== "link" ? lnk.kind : "";
-      pills.appendChild(
-        h("span", { className: "custom-link-pill", title: href }, [
-          h("a", itemLinkProps(item, href), [
-            kind ? h("span", { className: "custom-link-kind" }, kind) : null,
-            lbl,
-            svgIcon(["M7 17L17 7", "M8 7h9v9"], 11),
-          ]),
-          state.serverOnline
-            ? h("button", {
-                type: "button",
-                className: "custom-link-del",
-                title: `Remove ${lbl} link`,
-                onClick: async () => {
-                  const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/links/${encodeURIComponent(href)}`, { method: "DELETE" });
-                  if (data.ok) {
-                    showToast(`Removed ${lbl} link`);
-                    await reloadCatalog();
-                  } else {
-                    showToast(data.error || "Could not remove link", true);
-                  }
-                },
-              }, "×")
-            : null,
-        ])
-      );
-    }
-    if (links.length === 0 && !state.showAddLinkForm) {
-      pills.appendChild(h("span", { className: "modal-foot-meta" }, "No purchase or watch links yet."));
-    }
-
-    const section = h("div", { className: "modal-section" }, [
-      h("div", { className: "modal-section-head" }, [
-        h("span", { className: "modal-section-label" }, "Links"),
-        state.serverOnline
-          ? h("button", {
-              type: "button",
-              className: "modal-section-toggle",
-              onClick: () => {
-                state.showAddLinkForm = !state.showAddLinkForm;
-                renderModal(item);
-              },
-            }, state.showAddLinkForm ? "Cancel" : "+ Add link")
-          : null,
-      ]),
-      pills,
-    ]);
-
-    if (state.showAddLinkForm && state.serverOnline) {
-      const previewTag = h("span", { className: "link-preview-tag", hidden: true }, "");
-      const urlIn = h("input", {
-        className: "mini-input grow",
-        type: "url",
-        placeholder: "https://amzn.in/d/… or Netflix/store URL",
-        onInput: () => {
-          const valid = safeHttpUrl(urlIn.value);
-          if (valid) { previewTag.textContent = `→ ${deriveLinkLabel(valid)}`; previewTag.hidden = false; }
-          else previewTag.hidden = true;
-        },
-      });
-      const kindSel = h("select", { className: "mini-select" }, [
-        h("option", { value: "buy" }, "Buy"),
-        h("option", { value: "watch" }, "Watch"),
-        h("option", { value: "read" }, "Read"),
-        h("option", { value: "listen" }, "Listen"),
-        h("option", { value: "link" }, "Link"),
-      ]);
-      const customLbl = h("input", { className: "mini-input", type: "text", placeholder: "Label (auto)", style: "width: 110px;" });
-      const saveBtn = h("button", {
-        type: "button",
-        className: "circle-action-btn is-confirm",
-        title: "Save link",
-        "aria-label": "Save link",
-        onClick: async () => {
-          const u = safeHttpUrl(urlIn.value);
-          if (!u) { showToast("Enter a valid http/https URL", true); return; }
-          const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/links`, {
-            method: "POST",
-            body: { url: u, label: customLbl.value.trim(), kind: kindSel.value },
-          });
-          if (data.ok) {
-            state.showAddLinkForm = false;
-            showToast(`Added ${customLbl.value.trim() || deriveLinkLabel(u)} link`);
-            await reloadCatalog();
-          } else {
-            showToast(data.error || "Could not add link", true);
-          }
-        },
-      }, [svgIcon(["M20 6L9 17l-5-5"], 14)]);
-      section.appendChild(h("div", { className: "status-update-row" }, [urlIn, kindSel, customLbl, previewTag, saveBtn]));
-    }
     return section;
   }
 
@@ -3798,7 +3744,6 @@
         : null,
       progressSection,
       buildStatusHistorySection(item),
-      buildLinksSection(item),
       h("div", { className: "modal-foot-meta" }, [item.added_at ? `Added ${formatDate(item.added_at)}` : "", item.thumbnail_source ? ` · cover: ${item.thumbnail_source}` : ""].filter(Boolean).join("")),
     ]);
 
@@ -3839,17 +3784,6 @@
     const tagsIn = h("input", { type: "text", placeholder: "comma-separated tags" });
     const summaryIn = h("textarea", { placeholder: "Auto-fetched cleanly if left blank" });
     const notesEditor = createMarkdownEditor({ value: "", placeholder: "Why are you saving this? (supports Markdown)", label: "Personal Notes" });
-
-    const linkPreview = h("span", { className: "link-preview-tag", hidden: true }, "");
-    const extraLinkIn = h("input", {
-      type: "url",
-      placeholder: "Optional buy/watch link (e.g. https://amzn.in/…)",
-      onInput: () => {
-        const valid = safeHttpUrl(extraLinkIn.value);
-        if (valid) { linkPreview.textContent = `→ ${deriveLinkLabel(valid)}`; linkPreview.hidden = false; }
-        else linkPreview.hidden = true;
-      },
-    });
 
     const typePillsWrap = h("div", { className: "form-pills" });
     const typePillBtns = new Map();
@@ -3968,7 +3902,6 @@
         ]),
         h("div", { className: "form-field full" }, [h("label", {}, "Description"), summaryIn]),
         h("div", { className: "form-field full" }, [h("label", {}, "Personal Notes"), notesEditor.el]),
-        h("div", { className: "form-field full" }, [h("div", { className: "modal-section-head" }, [h("label", {}, "Purchase / Watch Link (optional)"), linkPreview]), extraLinkIn]),
         h("div", { className: "form-privacy-row" }, [
           h("label", { className: "form-check" }, [nsfwCheck, "Private item (hide when private mode is on)"]),
           browserList.length > 0 ? browserPillsWrap : null,
@@ -4001,7 +3934,6 @@
         nsfw: nsfwCheck.checked,
         browser: selectedBrowser || undefined,
       };
-      if (extraLinkIn.value.trim()) body.links = [{ url: extraLinkIn.value.trim() }];
       if (pendingThumb && pendingThumb.type === "url") body.thumbnail = pendingThumb.url;
 
       const { data } = await api("/api/items", { method: "POST", body });
