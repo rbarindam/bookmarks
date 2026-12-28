@@ -3351,6 +3351,7 @@
   }
 
   function renderModalEditForm(item) {
+    els.modalCard.classList.remove("is-wide-view");
     els.modalBody.className = "modal-body layout-wide";
     els.modalBody.innerHTML = "";
     syncModalTopbar(true);
@@ -3578,6 +3579,7 @@
     const isBrowserFrame = isArticleSnapshot(item);
 
     els.modalCard.classList.toggle("zoomed", state.modalZoomed);
+    els.modalCard.classList.toggle("is-wide-view", isWide && !state.modalZoomed);
     els.modalZoomBtn.hidden = !isDiagram;
     els.modalZoomBtn.textContent = state.modalZoomed ? "Reset layout" : "Zoom diagram";
     els.modalBody.className = `modal-body${isWide ? " layout-wide" : ""}`;
