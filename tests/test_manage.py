@@ -770,6 +770,61 @@ class ManageV2Tests(unittest.TestCase):
         self.assertTrue(seasons[2]["completed"])
         self.assertIn(4, seasons)
 
+    def test_refresh_complete_series_new_episode_and_new_season(self):
+        # Case 1: complete show with 12 eps (no watched_episodes stored) gets a 13th ep
+        show_ep = {
+            "id": "show-ep-1",
+            "title": "Show Ep",
+            "type": "anime",
+            "status": "complete",
+            "status_history": [{"status": "complete", "at": "2026-12-01T10:00:00+05:30"}],
+            "progress": {
+                "kind": "episodes",
+                "current_season": None,
+                "current_episode": None,
+                "seasons": [{"season": 1, "episodes": 12}],
+            },
+        }
+        self.assertTrue(manage.merge_fetched_progress(show_ep, {
+            "seasons": [{"season": 1, "episodes": 13}],
+        }))
+        self.assertEqual(show_ep["status"], "in-progress")
+        self.assertEqual(show_ep["progress"]["current_season"], 1)
+        self.assertEqual(show_ep["progress"]["current_episode"], 12)
+        s1 = show_ep["progress"]["seasons"][0]
+        self.assertEqual(s1["episodes"], 13)
+        self.assertEqual(s1["watched_episodes"], 12)
+        self.assertFalse(s1["completed"])
+
+        # Case 2: complete show with S1 (12 eps) gets a brand new S2
+        show_s2 = {
+            "id": "show-s2-1",
+            "title": "Show S2",
+            "type": "series",
+            "status": "complete",
+            "status_history": [{"status": "complete", "at": "2026-12-01T10:00:00+05:30"}],
+            "progress": {
+                "kind": "episodes",
+                "current_season": None,
+                "current_episode": None,
+                "seasons": [{"season": 1, "episodes": 12}],
+            },
+        }
+        self.assertTrue(manage.merge_fetched_progress(show_s2, {
+            "seasons": [
+                {"season": 1, "episodes": 12},
+                {"season": 2, "episodes": 10},
+            ],
+        }))
+        self.assertEqual(show_s2["status"], "wishlisted")
+        self.assertEqual(show_s2["progress"]["current_season"], 2)
+        self.assertEqual(show_s2["progress"]["current_episode"], 0)
+        seasons = {s["season"]: s for s in show_s2["progress"]["seasons"]}
+        self.assertEqual(seasons[1]["watched_episodes"], 12)
+        self.assertTrue(seasons[1]["completed"])
+        self.assertFalse(seasons[2]["completed"])
+        self.assertNotIn("watched_episodes", seasons[2])
+
 
 if __name__ == "__main__":
     unittest.main()

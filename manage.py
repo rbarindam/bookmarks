@@ -704,12 +704,24 @@ def merge_fetched_progress(item: Dict[str, Any], enriched: Dict[str, Any]) -> bo
                 }
                 changed = True
             else:
+                item_status = STATUS_ALIASES.get(
+                    str(item.get("status") or "").lower(),
+                    str(item.get("status") or "").lower(),
+                )
+                was_complete = item_status in {"complete", "bookmarked"}
                 existing_map = {s["season"]: dict(s) for s in cur.get("seasons") or []}
                 seasons_changed = False
+                new_season_nums: List[int] = []
+                grown_season_nums: List[int] = []
+                prev_existing_keys = list(existing_map.keys())
                 for fs in norm_fetched:
                     sn = fs["season"]
                     if sn not in existing_map:
+                        if was_complete:
+                            fs["completed"] = False
+                            fs.pop("watched_episodes", None)
                         existing_map[sn] = fs
+                        new_season_nums.append(sn)
                         seasons_changed = True
                     else:
                         ex = existing_map[sn]
@@ -720,12 +732,37 @@ def merge_fetched_progress(item: Dict[str, Any], enriched: Dict[str, Any]) -> bo
                             ex["episodes"] = fs["episodes"]
                             seasons_changed = True
                         elif fs.get("episodes") and ex.get("episodes") and fs["episodes"] > ex["episodes"]:
+                            prev_eps = ex["episodes"]
+                            if was_complete:
+                                if ex.get("watched_episodes") is None or ex["watched_episodes"] < prev_eps:
+                                    ex["watched_episodes"] = prev_eps
+                                ex["completed"] = False
+                                grown_season_nums.append(sn)
                             ex["episodes"] = fs["episodes"]
                             seasons_changed = True
                         if fs.get("title") and not ex.get("title"):
                             ex["title"] = fs["title"]
                             seasons_changed = True
                 if seasons_changed:
+                    if was_complete and (new_season_nums or grown_season_nums):
+                        # Freeze previously existing seasons that didn't grow as watched
+                        for prev_sn in prev_existing_keys:
+                            if prev_sn in grown_season_nums:
+                                continue
+                            pex = existing_map[prev_sn]
+                            if pex.get("episodes") and (pex.get("watched_episodes") is None or pex["watched_episodes"] < pex["episodes"]):
+                                pex["watched_episodes"] = pex["episodes"]
+                            pex["completed"] = True
+                        if grown_season_nums:
+                            first_sn = min(grown_season_nums)
+                            cur["current_season"] = first_sn
+                            cur["current_episode"] = existing_map[first_sn].get("watched_episodes")
+                            record_status_change(item, "in-progress", note="New episode(s) detected on refresh")
+                        elif new_season_nums:
+                            first_sn = min(new_season_nums)
+                            cur["current_season"] = first_sn
+                            cur["current_episode"] = 0
+                            record_status_change(item, "wishlisted", note="New season detected on refresh")
                     cur["seasons"] = [existing_map[k] for k in sorted(existing_map)]
                     item["progress"] = cur
                     changed = True
@@ -5581,8 +5618,11 @@ def cmd_refresh(args: argparse.Namespace) -> int:
                 warnings.append(f"Could not reach {extract_domain(it['url'])} ({exc}).")
 
         if enriched:
+            prev_status = it.get("status")
             if merge_fetched_progress(it, enriched):
                 changes["progress"] = {"to": it.get("progress")}
+                if it.get("status") != prev_status:
+                    changes["status"] = {"from": prev_status, "to": it.get("status")}
 
         # Enrich tags via secondary sources or description fallback; add any newly found tags
         cur_tags = list(changes["tags"]["to"]) if (args.dry_run and changes.get("tags")) else list(it.get("tags") or [])

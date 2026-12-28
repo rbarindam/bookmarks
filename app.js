@@ -467,9 +467,18 @@
     return null;
   }
 
-  function getSeasonProgress(s, curS, curE) {
+  function isCompleteStatus(item) {
+    const st = normalizeStatusKey(item && item.status);
+    return st === "complete" || st === "bookmarked";
+  }
+
+  function getSeasonProgress(s, curS, curE, isComplete = false) {
     const total = s && s.episodes ? Number(s.episodes) : null;
     const isCur = s && curS !== null && curS !== undefined && Number(s.season) === Number(curS);
+    if (isComplete) {
+      const watched = total && total > 0 ? total : Math.max(0, Number(s && s.watched_episodes) || 0);
+      return { watched, total, done: true, partial: false };
+    }
     let watched = 0;
     if (s && s.watched_episodes !== null && s.watched_episodes !== undefined) {
       watched = Math.max(0, Number(s.watched_episodes) || 0);
@@ -486,12 +495,26 @@
 
   function getProgressDisplay(item) {
     const p = item && item.progress;
-    if (!p || typeof p !== "object") return null;
+    const isComplete = isCompleteStatus(item);
+    if (!p || typeof p !== "object") {
+      if (isComplete && progressKindForType(item && item.type)) {
+        return { kind: progressKindForType(item.type), label: "Completed", pct: 100, hasTotal: true };
+      }
+      return null;
+    }
     const kind = p.kind || progressKindForType(item.type);
 
     if (kind === "time") {
       const cur = p.current_seconds;
       const tot = p.total_seconds;
+      if (isComplete) {
+        if (tot && tot > 0) {
+          const forceH = tot >= 3600;
+          const t = formatSecondsClock(tot, { forceHours: forceH });
+          return { kind: "time", label: `${t} / ${t}`, pct: 100, hasTotal: true };
+        }
+        return { kind: "time", label: "Completed", pct: 100, hasTotal: true };
+      }
       if (cur === null || cur === undefined || cur <= 0) return null;
       const forceH = (tot && tot >= 3600) || cur >= 3600;
       const label = tot && tot > 0
@@ -505,10 +528,22 @@
       const seasons = Array.isArray(p.seasons) ? [...p.seasons].sort((a, b) => a.season - b.season) : [];
       const curS = p.current_season || (seasons[0]?.season || 1);
       const curE = p.current_episode;
-      const stats = seasons.map((s) => ({ s, ...getSeasonProgress(s, curS, curE) }));
+      const stats = seasons.map((s) => ({ s, ...getSeasonProgress(s, curS, curE, isComplete) }));
       const totalAcrossAll = stats.reduce((acc, x) => acc + (x.total || 0), 0);
       const watchedTotal = stats.reduce((acc, x) => acc + x.watched, 0);
       const completedSeasons = stats.filter((x) => x.done).length;
+      if (isComplete) {
+        if (seasons.length > 1) {
+          const label = totalAcrossAll > 0
+            ? `${completedSeasons}/${seasons.length} seasons · ${watchedTotal} / ${totalAcrossAll} ✓`
+            : `${completedSeasons}/${seasons.length} seasons ✓`;
+          return { kind: "episodes", label, pct: 100, hasTotal: true };
+        }
+        if (seasons.length === 1 && totalAcrossAll > 0) {
+          return { kind: "episodes", label: `S${seasons[0].season} · ${watchedTotal} / ${totalAcrossAll} ✓`, pct: 100, hasTotal: true };
+        }
+        return { kind: "episodes", label: "Completed", pct: 100, hasTotal: true };
+      }
       const anyProgress = watchedTotal > 0 || completedSeasons > 0 || (curE !== null && curE !== undefined && curE > 0);
       if (!anyProgress && (curE === null || curE === undefined || curE <= 0) && curS <= 1) return null;
 
@@ -549,6 +584,10 @@
       const totPref = p.total_preface;
       const curPage = p.current_page;
       const totPage = p.total_pages;
+      if (isComplete) {
+        const label = totPage && totPage > 0 ? `p. ${totPage} / ${totPage}` : "Completed";
+        return { kind: "pages", label, pct: 100, hasTotal: true };
+      }
       const hasPrefLogged = curPref !== null && curPref !== undefined && curPref > 0;
       const hasPageLogged = curPage !== null && curPage !== undefined && curPage > 0;
       if (!hasPrefLogged && !hasPageLogged) return null;
@@ -2234,11 +2273,32 @@
     const kind = progressKindForType(item.type);
     if (!kind) return null;
     const p = item.progress && typeof item.progress === "object" ? item.progress : {};
+    const isComplete = isCompleteStatus(item);
     const disp = getProgressDisplay(item);
+
+    let headerPct = null;
+    if (kind === "episodes") {
+      const seasonsTmp = Array.isArray(p.seasons) ? [...p.seasons].sort((a, b) => a.season - b.season) : [];
+      const curSTmp = p.current_season || (seasonsTmp[0]?.season || 1);
+      const rawCurETmp = p.current_episode !== null && p.current_episode !== undefined ? Number(p.current_episode) : 0;
+      const statsTmp = seasonsTmp.map((s) => ({ s, ...getSeasonProgress(s, curSTmp, rawCurETmp, isComplete) }));
+      const totalAllTmp = statsTmp.reduce((acc, x) => acc + (x.total || 0), 0);
+      const watchedAllTmp = statsTmp.reduce((acc, x) => acc + x.watched, 0);
+      const activeTmp = statsTmp.find((x) => Number(x.s.season) === Number(curSTmp));
+      if (seasonsTmp.length > 1 && totalAllTmp > 0) {
+        headerPct = Math.min(100, Math.max(0, (watchedAllTmp / totalAllTmp) * 100));
+      } else if (activeTmp && activeTmp.total && activeTmp.total > 0) {
+        headerPct = Math.min(100, Math.max(0, (activeTmp.watched / activeTmp.total) * 100));
+      } else if ((activeTmp && activeTmp.done) || isComplete) {
+        headerPct = 100;
+      }
+    } else if (disp && disp.hasTotal) {
+      headerPct = disp.pct;
+    }
 
     const section = h("div", { className: "modal-section" });
     const head = h("div", { className: "modal-section-head" }, [
-      h("span", { className: "modal-section-label" }, "Progress"),
+      h("span", { className: "modal-section-label" }, headerPct !== null ? `Progress • ${Number(headerPct.toFixed(1))}%` : "Progress"),
       state.serverOnline && (item.progress)
         ? h("button", {
             type: "button",
@@ -2253,21 +2313,6 @@
       const curS = p.current_seconds;
       const totS = p.total_seconds;
       const forceH = Boolean((totS && totS >= 3600) || (curS && curS >= 3600));
-      if (disp || totS) {
-        section.appendChild(
-          h("div", { className: "prog-panel-summary" }, [
-            h("span", {}, disp ? disp.label : `Duration ${formatSecondsClock(totS, { forceHours: forceH })}`),
-            disp && disp.hasTotal
-              ? h("span", { className: "prog-panel-sub" }, `${Math.round(disp.pct)}%`)
-              : null,
-          ])
-        );
-        if (disp && disp.hasTotal) {
-          section.appendChild(h("div", { className: "prog-panel-bar" }, [
-            h("div", { className: "prog-panel-fill", style: `width: ${disp.pct.toFixed(1)}%` }),
-          ]));
-        }
-      }
       if (state.serverOnline) {
         const curIn = h("input", {
           className: "mini-input time-num-input",
@@ -2349,7 +2394,7 @@
       const seasons = Array.isArray(p.seasons) ? [...p.seasons].sort((a, b) => a.season - b.season) : [];
       const curS = p.current_season || (seasons[0]?.season || 1);
       const rawCurE = p.current_episode !== null && p.current_episode !== undefined ? Number(p.current_episode) : 0;
-      const seasonStats = seasons.map((s) => ({ s, ...getSeasonProgress(s, curS, rawCurE) }));
+      const seasonStats = seasons.map((s) => ({ s, ...getSeasonProgress(s, curS, rawCurE, isComplete) }));
       const activeStat = seasonStats.find((x) => Number(x.s.season) === Number(curS));
       const activeSeasonObj = activeStat ? activeStat.s : null;
       const curE = activeStat ? activeStat.watched : rawCurE;
@@ -2359,39 +2404,6 @@
       const totalAcrossAll = seasonStats.reduce((acc, x) => acc + (x.total || 0), 0);
       const watchedAcrossAll = seasonStats.reduce((acc, x) => acc + x.watched, 0);
       const completedSeasons = seasonStats.filter((x) => x.done).length;
-
-      if (disp || seasonEps || seasons.length > 0) {
-        const rightParts = [];
-        if (seasons.length > 1) {
-          if (completedSeasons > 0) rightParts.push(`${completedSeasons}/${seasons.length} seasons`);
-          if (totalAcrossAll > 0) rightParts.push(`${watchedAcrossAll} / ${totalAcrossAll} total`);
-        } else if (disp && disp.hasTotal) {
-          rightParts.push(`${Math.round(disp.pct)}%`);
-        }
-        const summaryLabel = activeDone && seasonEps
-          ? `S${curS} · ${curE} / ${seasonEps} episodes ✓`
-          : activeDone
-            ? `S${curS} · Watched ✓`
-            : seasonEps
-              ? `S${curS} · ${curE} / ${seasonEps} episodes`
-              : curE > 0
-                ? `S${curS} · ${curE} ep${curE === 1 ? "" : "s"}`
-                : `Season ${curS}`;
-        section.appendChild(
-          h("div", { className: "prog-panel-summary" }, [
-            h("span", {}, summaryLabel),
-            rightParts.length > 0 ? h("span", { className: "prog-panel-sub" }, rightParts.join(" · ")) : null,
-          ])
-        );
-        const barPct = seasons.length > 1 && totalAcrossAll > 0
-          ? Math.min(100, Math.max(0, (watchedAcrossAll / totalAcrossAll) * 100))
-          : (seasonEps && seasonEps > 0 ? Math.min(100, Math.max(0, (curE / seasonEps) * 100)) : (activeDone ? 100 : 0));
-        if ((seasons.length > 1 && totalAcrossAll > 0) || (seasonEps && seasonEps > 0) || activeDone) {
-          section.appendChild(h("div", { className: "prog-panel-bar" }, [
-            h("div", { className: "prog-panel-fill", style: `width: ${barPct.toFixed(1)}%` }),
-          ]));
-        }
-      }
 
       if (seasons.length > 0) {
         const pills = h("div", { className: "prog-seasons-pills" });
@@ -2471,10 +2483,11 @@
                 }, [svgIcon(["M3 7v6h6", "M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"], 13)])
               : h("button", {
                   type: "button",
-                  className: "mini-btn",
+                  className: "circle-action-btn is-confirm",
                   title: `Mark Season ${curS} watched`,
+                  "aria-label": `Mark Season ${curS} watched`,
                   onClick: () => saveProgress(item, { current_season: curS, completed: true }, `S${curS} marked watched`),
-                }, `Mark S${curS} watched`),
+                }, [svgIcon(["M2 13 6.5 17.5 15.5 7", "M11.5 16 13 17.5 22 7"], 15)]),
             h("button", {
               type: "button",
               className: "modal-section-toggle",
@@ -2538,8 +2551,6 @@
                         return out;
                       });
                     state.showSeasonsEditor = false;
-    state.showPagesEditor = false;
-    state.showTimeEditor = false;
                     await saveProgress(item, { seasons: cleaned, current_season: curS }, "Seasons updated");
                   },
                 }, "Save seasons"),
@@ -2558,20 +2569,6 @@
       const totPref = p.total_preface;
       const curPage = p.current_page;
       const totPage = p.total_pages;
-
-      if (disp || totPage || totPref) {
-        section.appendChild(
-          h("div", { className: "prog-panel-summary" }, [
-            h("span", {}, disp ? disp.label : [totPref ? `${intToRoman(totPref)} preface` : "", totPage ? `${totPage} pages` : ""].filter(Boolean).join(" + ")),
-            disp && disp.hasTotal ? h("span", { className: "prog-panel-sub" }, `${Math.round(disp.pct)}%`) : null,
-          ])
-        );
-        if (disp && disp.hasTotal) {
-          section.appendChild(h("div", { className: "prog-panel-bar" }, [
-            h("div", { className: "prog-panel-fill", style: `width: ${disp.pct.toFixed(1)}%` }),
-          ]));
-        }
-      }
 
       if (state.serverOnline) {
         const prefCurIn = h("input", {
