@@ -30,13 +30,11 @@ Press **Ctrl+C** in the Terminal to stop the server, or use the power button in 
 
 ## Keep your library tidy
 
-Add an item with a title or URL. Choose its type and status, then add a folder, tags, notes, or an optional buy/watch/read link. Bookmarks can fetch a poster, rating, and summary from available public metadata sources; results depend on the title and source. Use **Refresh** in an item’s details to try again later. You can also upload or replace artwork yourself.
+Add an item with a title or URL. Choose its type and status, then add a folder, tags, notes, or an optional buy/watch/read link. Bookmarks fetches posters, ratings, summaries, durations, multi-season episode lists, and book page counts from available public metadata sources; app ideas automatically receive a randomly styled splash-screen thumbnail. Use **Refresh** in an item’s details to update metadata later, or upload/replace artwork yourself.
 
-Folders and tags make a flexible filing system. Search, sort, filter by status or type, and switch between the available layouts to browse. Drag items onto folders or status filters to move or update them. Edit details and status history, keep custom links, and undo recent changes when you need a do-over.
+Folders and tags make a flexible filing system, with **Highlight** surfacing items rated 80% and above and live item counts on every tag. Search, sort via the dropdown menu, filter by status (without leaving folder view), and switch between four layouts. Drag items onto folders, status filters, **Private**, or the trash button to move, update, or delete them. Track progress right in an item’s details (time for movies and videos, multi-season episodes for series and anime, and Roman-numeral preface plus main pages for books).
 
-![An item’s details, status history, and links](docs/screenshots/bookmarks-movie-details.png)
-
-![Book details and reading history](docs/screenshots/bookmarks-book-details.png)
+![Scrolled grid view with slim docked top bar and stylized app idea splash screens](docs/screenshots/bookmarks-splash-grid.png)
 
 ### Private items
 
