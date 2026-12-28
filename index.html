@@ -181,16 +181,19 @@
 
   <!-- Add Bookmark Modal -->
   <div class="modal-overlay" id="addModal" role="dialog" aria-modal="true" aria-labelledby="addModalTitle" hidden>
-    <div class="modal-card modal-card-sm">
+    <div class="modal-card" id="addModalCard">
       <div class="modal-topbar">
-        <h2 class="modal-dialog-title" id="addModalTitle">Add Bookmark</h2>
-        <button class="icon-btn" id="addModalClose" type="button" aria-label="Close">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M18 6L6 18M6 6l12 12"/>
-          </svg>
-        </button>
+        <div class="modal-nav-group">
+          <h2 class="modal-dialog-title" id="addModalTitle">Add Bookmark</h2>
+        </div>
+        <div class="modal-nav-group">
+          <button class="mini-btn" id="addModalCancel" type="button">Cancel</button>
+          <button class="primary-btn" id="addModalSubmit" type="submit" form="addForm">Add Bookmark</button>
+        </div>
       </div>
-      <form class="crud-form" id="addForm"></form>
+      <div class="modal-body layout-wide" id="addModalBody">
+        <form class="crud-form" id="addForm" style="padding: 0;"></form>
+      </div>
     </div>
   </div>
 

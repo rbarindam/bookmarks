@@ -2600,6 +2600,8 @@ a {
   flex-shrink: 0;
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
+  display: grid;
+  place-items: center;
 }
 
 .thumb-editor-preview img {
@@ -2607,6 +2609,21 @@ a {
   height: 100%;
   object-fit: cover;
   display: block;
+}
+
+.thumb-editor-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: center;
+  padding: 4px;
 }
 
 .thumb-editor-controls {

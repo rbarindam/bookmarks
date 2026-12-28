@@ -189,7 +189,8 @@
     modalEditLeft: document.getElementById("modalEditLeft"),
     modalEditRight: document.getElementById("modalEditRight"),
     addModal: document.getElementById("addModal"),
-    addModalClose: document.getElementById("addModalClose"),
+    addModalCancel: document.getElementById("addModalCancel"),
+    addModalSubmit: document.getElementById("addModalSubmit"),
     addForm: document.getElementById("addForm"),
     aiDock: document.getElementById("aiDock"),
     aiReply: document.getElementById("aiReply"),
@@ -3547,33 +3548,30 @@
       if (savedStatus && STATUS_ORDER.includes(savedStatus)) defaultStatus = savedStatus;
     } catch {}
 
-    const typeSel = h("select", {},
-      Object.entries(TYPE_META).map(([k, v]) => h("option", { value: k, selected: k === defaultType }, v.label))
-    );
-    const statusSel = h("select", {});
-    const refreshStatusLabels = () => {
-      const cur = statusSel.value || defaultStatus;
-      statusSel.innerHTML = "";
-      const allowed = statusesForType(typeSel.value);
-      const nextCur = allowed.includes(cur) ? cur : "wishlisted";
-      for (const st of allowed) {
-        statusSel.appendChild(h("option", { value: st, selected: st === nextCur }, statusLabel(st, typeSel.value)));
-      }
-    };
-    typeSel.addEventListener("change", refreshStatusLabels);
-    refreshStatusLabels();
+    let selectedType = defaultType;
+    let selectedStatus = statusesForType(defaultType).includes(defaultStatus) ? defaultStatus : "wishlisted";
+    let selectedBrowser = "";
+    let pendingThumb = null; // { type: "data_url", data_url, filename } | { type: "url", url }
 
     const titleIn = h("input", { type: "text", placeholder: "e.g. Arrival (optional if URL pasted)" });
-    const urlIn = h("input", { type: "url", placeholder: "https://… (YouTube, Wikipedia, article, podcast)" });
-    const yearIn = h("input", { type: "number", placeholder: "2024", min: 1880, max: 2100 });
-    const dateIn = h("input", { type: "date", value: todayInputDate() });
     const folderIn = h("input", { type: "text", value: state.folder || "", placeholder: "Auto (e.g. Movies, Books, Videos/Tech)" });
-    const tagsIn = h("input", { type: "text", placeholder: "sci-fi, rewatch" });
+    const urlIn = h("input", { type: "url", placeholder: "Primary source URL (optional)" });
+    const urlLabelIn = h("input", { type: "text", placeholder: "Auto label" });
+    urlIn.addEventListener("input", () => {
+      urlLabelIn.placeholder = deriveLinkLabel(urlIn.value) || "Auto label";
+    });
+    const yearIn = h("input", { type: "number", placeholder: "2024", min: 1880, max: 2100 });
+    const ratingIn = h("input", { type: "number", step: "0.1", min: 0, max: 10, placeholder: "e.g. 8.5" });
+    const addedIn = h("input", { type: "date", value: todayInputDate() });
+    const metaIn = h("input", { type: "text", placeholder: "e.g. 1h 56m · Sci-Fi or Author" });
+    const tagsIn = h("input", { type: "text", placeholder: "comma-separated tags" });
+    const summaryIn = h("textarea", { placeholder: "Auto-fetched cleanly if left blank" });
     const notesEditor = createMarkdownEditor({
       value: "",
       placeholder: "Why are you saving this? (supports Markdown: **bold**, _italic_, ## heading, - list)",
-      label: "Notes",
+      label: "Personal Notes",
     });
+
     const linkPreview = h("span", { className: "link-preview-tag", hidden: true }, "");
     const extraLinkIn = h("input", {
       type: "url",
@@ -3588,47 +3586,251 @@
         }
       },
     });
+
     const flowIn = h("input", { type: "text", placeholder: "App only: Input -> Core -> SQLite -> UI" });
     const stackIn = h("input", { type: "text", placeholder: "App only: Python,SQLite" });
-    const appExtras = h("div", { className: "form-field full", hidden: defaultType !== "app" }, [
-      h("div", { className: "form-grid" }, [
-        h("div", { className: "form-field" }, [h("label", {}, "Diagram Flow"), flowIn]),
-        h("div", { className: "form-field" }, [h("label", {}, "Tech Stack"), stackIn]),
-      ]),
+    const appExtras = h("div", { className: "form-row form-row-40-60", hidden: selectedType !== "app" }, [
+      h("div", { className: "form-field" }, [h("label", {}, "Diagram Flow"), flowIn]),
+      h("div", { className: "form-field" }, [h("label", {}, "Diagram Stack"), stackIn]),
     ]);
-    typeSel.addEventListener("change", () => {
-      appExtras.hidden = typeSel.value !== "app";
+
+    // Type selector pills (matching Edit Bookmark)
+    const typePillsWrap = h("div", { className: "form-pills" });
+    const typePillBtns = new Map();
+
+    // Status selector pills (type-aware labels, synced with Type)
+    const statusPillsWrap = h("div", { className: "form-pills" });
+    const renderStatusPills = () => {
+      statusPillsWrap.innerHTML = "";
+      const allowed = statusesForType(selectedType);
+      if (!allowed.includes(selectedStatus)) selectedStatus = allowed[0] || "wishlisted";
+      for (const st of allowed) {
+        const btn = h("button", {
+          type: "button",
+          className: `count-pill clickable${selectedStatus === st ? " active" : ""}`,
+          onClick: () => {
+            selectedStatus = st;
+            renderStatusPills();
+          },
+        }, statusLabel(st, selectedType));
+        statusPillsWrap.appendChild(btn);
+      }
+    };
+
+    for (const [typeKey, typeMeta] of Object.entries(TYPE_META)) {
+      const btn = h("button", {
+        type: "button",
+        className: `count-pill clickable${selectedType === typeKey ? " active" : ""}`,
+        onClick: () => {
+          selectedType = typeKey;
+          for (const [k, b] of typePillBtns.entries()) {
+            b.classList.toggle("active", k === selectedType);
+          }
+          appExtras.hidden = selectedType !== "app";
+          renderStatusPills();
+        },
+      }, [
+        h("span", { className: "dot", style: `background: ${typeMeta.color}` }),
+        typeMeta.label,
+      ]);
+      typePillBtns.set(typeKey, btn);
+      typePillsWrap.appendChild(btn);
+    }
+    renderStatusPills();
+
+    // Privacy & browser selector pills (matching Edit Bookmark)
+    const nsfwCheck = h("input", { type: "checkbox", checked: false });
+    const browserList = (state.browsers || []).map((b) => ({
+      id: String(b.id).toLowerCase(),
+      label: b.label,
+    }));
+    const browserPillsWrap = h("div", { className: "form-privacy-browsers" });
+    const browserPillBtns = new Map();
+    for (const b of browserList) {
+      const btn = h("button", {
+        type: "button",
+        className: "count-pill clickable",
+        title: `Open links in ${b.label}`,
+        onClick: () => {
+          selectedBrowser = selectedBrowser === b.id ? "" : b.id;
+          for (const [id, el] of browserPillBtns.entries()) {
+            const active = selectedBrowser === id;
+            el.classList.toggle("active", active);
+            el.title = active ? `Click to clear ${b.label}` : `Open links in ${b.label}`;
+          }
+        },
+      }, b.label);
+      browserPillBtns.set(b.id, btn);
+      browserPillsWrap.appendChild(btn);
+    }
+
+    // Thumbnail upload / paste / drop / URL controls (matching Edit Bookmark)
+    const thumbPreviewImg = h("img", { alt: "Thumbnail preview", hidden: true });
+    const thumbPlaceholder = h("span", { className: "thumb-editor-placeholder" }, "Auto");
+    const defaultThumbStatus = "Paste (⌘V), drop an image, or upload a file (auto-fetched if empty)";
+    const thumbStatus = h("div", { className: "thumb-editor-status" }, defaultThumbStatus);
+    const thumbUrlIn = h("input", {
+      type: "url",
+      placeholder: "Paste image URL (https://...) to download locally",
+    });
+    const thumbFileIn = h("input", {
+      type: "file",
+      accept: "image/png,image/jpeg,image/webp,image/gif,image/svg+xml",
+      hidden: true,
+    });
+    const clearThumbBtn = h("button", {
+      type: "button",
+      className: "mini-btn",
+      hidden: true,
+      onClick: () => {
+        pendingThumb = null;
+        thumbPreviewImg.removeAttribute("src");
+        thumbPreviewImg.hidden = true;
+        thumbPlaceholder.hidden = false;
+        clearThumbBtn.hidden = true;
+        thumbUrlIn.value = "";
+        thumbStatus.textContent = defaultThumbStatus;
+      },
+    }, "Clear");
+    const thumbEditor = h("div", { className: "thumb-editor" });
+
+    function setPendingThumbPreview(nextThumb, src, statusText) {
+      pendingThumb = nextThumb;
+      thumbPreviewImg.src = src;
+      thumbPreviewImg.hidden = false;
+      thumbPlaceholder.hidden = true;
+      clearThumbBtn.hidden = false;
+      thumbStatus.textContent = statusText;
+    }
+
+    function handleAddThumbFile(file) {
+      if (!file) return;
+      if (file.size > 8 * 1024 * 1024) {
+        showToast("Image must be 8 MB or smaller.", true);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || "");
+        setPendingThumbPreview(
+          { type: "data_url", data_url: dataUrl, filename: file.name || "upload.png" },
+          dataUrl,
+          `Ready to upload · ${file.name || "pasted image"}`
+        );
+      };
+      reader.onerror = () => showToast("Could not read image file.", true);
+      reader.readAsDataURL(file);
+    }
+
+    thumbFileIn.addEventListener("change", () => {
+      const f = thumbFileIn.files && thumbFileIn.files[0];
+      handleAddThumbFile(f);
+      thumbFileIn.value = "";
+    });
+    thumbEditor.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      thumbEditor.classList.add("is-dragover");
+    });
+    thumbEditor.addEventListener("dragleave", () => {
+      thumbEditor.classList.remove("is-dragover");
+    });
+    thumbEditor.addEventListener("drop", (e) => {
+      e.preventDefault();
+      thumbEditor.classList.remove("is-dragover");
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) handleAddThumbFile(f);
     });
 
-    const submitBtn = h("button", { type: "submit", className: "primary-btn" }, "Add Bookmark");
+    if (window.__bookmarksAddPasteHandler) {
+      document.removeEventListener("paste", window.__bookmarksAddPasteHandler);
+    }
+    window.__bookmarksAddPasteHandler = (e) => {
+      if (!els.addModal || els.addModal.hidden) return;
+      const items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (const clip of items) {
+        if (clip.kind === "file" && clip.type && clip.type.startsWith("image/")) {
+          const file = clip.getAsFile();
+          if (file) {
+            e.preventDefault();
+            handleAddThumbFile(file);
+            return;
+          }
+        }
+      }
+    };
+    document.addEventListener("paste", window.__bookmarksAddPasteHandler);
+
+    const uploadThumbBtn = h("button", {
+      type: "button",
+      className: "mini-btn",
+      onClick: () => thumbFileIn.click(),
+    }, "Upload Image");
+    const useUrlThumbBtn = h("button", {
+      type: "button",
+      className: "mini-btn",
+      onClick: () => {
+        const u = safeHttpUrl(thumbUrlIn.value.trim());
+        if (!u) {
+          showToast("Paste a valid http(s) image URL first.", true);
+          return;
+        }
+        setPendingThumbPreview(
+          { type: "url", url: u },
+          u,
+          "Will download image locally on save"
+        );
+      },
+    }, "Use URL");
+
+    thumbEditor.appendChild(h("div", { className: "thumb-editor-preview" }, [thumbPlaceholder, thumbPreviewImg]));
+    thumbEditor.appendChild(h("div", { className: "thumb-editor-controls" }, [
+      h("div", { className: "thumb-editor-actions" }, [uploadThumbBtn, clearThumbBtn, thumbFileIn]),
+      h("div", { className: "thumb-editor-url-row" }, [thumbUrlIn, useUrlThumbBtn]),
+      thumbStatus,
+    ]));
 
     els.addForm.appendChild(
       h("div", { className: "form-grid" }, [
-        h("div", { className: "form-field full" }, [h("label", {}, "Title"), titleIn]),
-        h("div", { className: "form-field full" }, [h("label", {}, "Source URL (optional)"), urlIn]),
-        h("div", { className: "form-field" }, [h("label", {}, "Type"), typeSel]),
-        h("div", { className: "form-field" }, [h("label", {}, "Status"), statusSel]),
-        h("div", { className: "form-field" }, [h("label", {}, "Date"), dateIn]),
-        h("div", { className: "form-field" }, [h("label", {}, "Year"), yearIn]),
-        h("div", { className: "form-field" }, [h("label", {}, "Folder"), folderIn]),
-        h("div", { className: "form-field" }, [h("label", {}, "Tags"), tagsIn]),
+        h("div", { className: "form-field full" }, [h("label", {}, "Thumbnail / Poster"), thumbEditor]),
+        h("div", { className: "form-field full" }, [h("label", {}, "Type"), typePillsWrap]),
+        h("div", { className: "form-field full" }, [h("label", {}, "Status"), statusPillsWrap]),
+        h("div", { className: "form-row form-row-70-30" }, [
+          h("div", { className: "form-field" }, [h("label", {}, "Title"), titleIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Folder"), folderIn]),
+        ]),
+        h("div", { className: "form-row form-row-20-80" }, [
+          h("div", { className: "form-field" }, [h("label", {}, "Label"), urlLabelIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Source URL"), urlIn]),
+        ]),
+        h("div", { className: "form-row form-row-3col" }, [
+          h("div", { className: "form-field" }, [h("label", {}, "Year"), yearIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Rating (0–10)"), ratingIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Added Date"), addedIn]),
+        ]),
+        h("div", { className: "form-row form-row-40-60" }, [
+          h("div", { className: "form-field" }, [h("label", {}, "Subtitle / Author"), metaIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Tags"), tagsIn]),
+        ]),
+        h("div", { className: "form-field full" }, [h("label", {}, "Description"), summaryIn]),
+        h("div", { className: "form-field full" }, [h("label", {}, "Personal Notes"), notesEditor.el]),
         h("div", { className: "form-field full" }, [
           h("div", { className: "modal-section-head" }, [h("label", {}, "Purchase / Watch Link (optional)"), linkPreview]),
           extraLinkIn,
         ]),
         appExtras,
-        h("div", { className: "form-field full" }, [h("label", {}, "Notes"), notesEditor.el]),
-      ])
-    );
-    els.addForm.appendChild(
-      h("div", { className: "form-footer" }, [
-        h("span", { className: "modal-foot-meta" }, "Fetches poster, rating & clean summary locally."),
-        h("div", { className: "form-footer-right" }, [
-          h("button", { type: "button", className: "mini-btn", onClick: closeAddModal }, "Cancel"),
-          submitBtn,
+        h("div", { className: "form-privacy-row" }, [
+          h("label", { className: "form-check" }, [nsfwCheck, "Private item (hide when private mode is on)"]),
+          browserList.length > 0 ? browserPillsWrap : null,
         ]),
       ])
     );
+
+    const submitBtn = els.addModalSubmit;
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Add Bookmark";
+    }
 
     els.addForm.onsubmit = async (e) => {
       e.preventDefault();
@@ -3636,36 +3838,58 @@
         showToast("Enter a title or URL", true);
         return;
       }
-      submitBtn.disabled = true;
-      submitBtn.textContent = "Saving…";
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Saving…";
+      }
       const body = {
         title: titleIn.value.trim(),
         url: urlIn.value.trim(),
-        type: typeSel.value,
-        status: statusSel.value,
-        date: dateIn.value || undefined,
+        url_label: urlLabelIn.value.trim() || undefined,
+        type: selectedType,
+        status: selectedStatus,
+        date: addedIn.value || undefined,
         year: yearIn.value ? Number(yearIn.value) : undefined,
+        rating: ratingIn.value !== "" ? Number(ratingIn.value) : undefined,
+        meta: metaIn.value.trim() || undefined,
         folder: folderIn.value.trim() || undefined,
         tags: tagsIn.value.trim() || undefined,
+        summary: summaryIn.value.trim() || undefined,
         notes: notesEditor.getValue().trim() || undefined,
+        nsfw: nsfwCheck.checked,
+        browser: selectedBrowser || undefined,
         flow: flowIn.value.trim() || undefined,
         stack: stackIn.value.trim() || undefined,
       };
       if (extraLinkIn.value.trim()) {
         body.links = [{ url: extraLinkIn.value.trim() }];
       }
+      if (pendingThumb && pendingThumb.type === "url") {
+        body.thumbnail = pendingThumb.url;
+      }
       const { data } = await api("/api/items", { method: "POST", body });
-      submitBtn.disabled = false;
-      submitBtn.textContent = "Add Bookmark";
       if (data.ok) {
+        if (pendingThumb && pendingThumb.type === "data_url" && data.id) {
+          const thumbRes = await api(`/api/items/${encodeURIComponent(data.id)}/thumbnail`, {
+            method: "POST",
+            body: { data_url: pendingThumb.data_url, filename: pendingThumb.filename },
+          });
+          if (!thumbRes.data || !thumbRes.data.ok) {
+            showToast((thumbRes.data && thumbRes.data.error) || "Saved bookmark, but thumbnail upload failed", true);
+          }
+        }
         try {
-          localStorage.setItem("bookmarks-last-add-type", typeSel.value);
-          localStorage.setItem("bookmarks-last-add-status", statusSel.value);
+          localStorage.setItem("bookmarks-last-add-type", selectedType);
+          localStorage.setItem("bookmarks-last-add-status", selectedStatus);
         } catch {}
         closeAddModal();
         showToast(data.status === "unchanged" ? `Already saved: ${data.title}` : `Saved "${data.title}"`);
         await reloadCatalog();
       } else {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Add Bookmark";
+        }
         showToast(data.error || "Could not add bookmark", true);
       }
     };
@@ -3676,6 +3900,14 @@
   }
 
   function closeAddModal() {
+    if (window.__bookmarksAddPasteHandler) {
+      document.removeEventListener("paste", window.__bookmarksAddPasteHandler);
+      window.__bookmarksAddPasteHandler = null;
+    }
+    if (els.addModalSubmit) {
+      els.addModalSubmit.disabled = false;
+      els.addModalSubmit.textContent = "Add Bookmark";
+    }
     els.addModal.hidden = true;
     if (els.detailModal.hidden) document.body.style.overflow = "";
   }
@@ -3965,7 +4197,7 @@
   function bindEvents() {
     els.homeBtn.addEventListener("click", () => selectFolder(""));
     els.addBtn.addEventListener("click", openAddModal);
-    els.addModalClose.addEventListener("click", closeAddModal);
+    els.addModalCancel.addEventListener("click", closeAddModal);
     els.addModal.addEventListener("click", (e) => {
       if (e.target === els.addModal) closeAddModal();
     });
