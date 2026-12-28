@@ -119,8 +119,8 @@ class ManageV2Tests(unittest.TestCase):
         folder3, _ = manage.normalize_folder("bookmarks/story/corny", "story")
         self.assertEqual(folder3, "Stories/Cheesy")
 
-        folder4, _ = manage.normalize_folder("bookmarks/movies/porn/Sci-Fi", "video")
-        self.assertEqual(folder4, "Movies/Porn/Sci-Fi")
+        folder4, _ = manage.normalize_folder("bookmarks/movies/adult/Sci-Fi", "video")
+        self.assertEqual(folder4, f"Movies/{manage._LEGACY_ADULT_SEG.title()}/Sci-Fi")
         self.assertTrue(manage.is_nsfw_folder(folder4))
 
         folder5, _ = manage.normalize_folder("bookmarks/apps/productivity", "link")
@@ -824,6 +824,201 @@ class ManageV2Tests(unittest.TestCase):
         self.assertTrue(seasons[1]["completed"])
         self.assertFalse(seasons[2]["completed"])
         self.assertNotIn("watched_episodes", seasons[2])
+
+    def test_new_public_lookup_sources_and_previews(self):
+        # Type inference for newly recognized public domains
+        self.assertEqual(manage._infer_type_from_url("https://www.dailymotion.com/video/x8abc"), "video")
+        self.assertEqual(manage._infer_type_from_url("https://www.tiktok.com/@user/video/123"), "video")
+        self.assertEqual(manage._infer_type_from_url("https://open.spotify.com/album/abc"), "audio")
+        self.assertEqual(manage._infer_type_from_url("https://soundcloud.com/artist/track"), "audio")
+        self.assertEqual(manage._infer_type_from_url("https://artist.bandcamp.com/album/demo"), "audio")
+        self.assertEqual(manage._infer_type_from_url("https://apps.apple.com/us/app/test/id123456"), "app-link")
+
+        # Merge helper preserves primary values and fills missing ones
+        merged = manage._merge_lookup_metadata(
+            {"source": "wiki", "image_url": "https://img/wiki.jpg", "tags": []},
+            {"source": "imdb", "image_url": "https://img/imdb.jpg", "year": 2024, "duration_seconds": 7200, "tags": ["sci-fi"]},
+        )
+        self.assertEqual(merged["image_url"], "https://img/wiki.jpg")
+        self.assertEqual(merged["year"], 2024)
+        self.assertEqual(merged["duration_seconds"], 7200)
+        self.assertEqual(merged["tags"], ["sci-fi"])
+
+        # JSON-LD extraction
+        ld = manage._extract_json_ld_metadata([
+            json.dumps({
+                "@type": "VideoObject",
+                "name": "Demo Video",
+                "description": "A short public clip.",
+                "thumbnailUrl": ["https://cdn.example.com/thumb.jpg"],
+                "duration": "PT4M30S",
+                "uploadDate": "2025-02-10",
+                "keywords": "coding, python",
+                "author": {"@type": "Person", "name": "Jane"},
+            })
+        ])
+        self.assertEqual(ld["title"], "Demo Video")
+        self.assertEqual(ld["duration_seconds"], 270)
+        self.assertEqual(ld["year"], 2025)
+        self.assertEqual(ld["meta"], "Jane")
+        self.assertEqual(ld["tags"], ["coding", "python"])
+
+        # IMDb suggestion API
+        fake_imdb = {"d": [{"id": "tt1375666", "l": "Inception", "q": "feature", "qid": "movie", "y": 2010, "s": "Leonardo DiCaprio", "i": {"imageUrl": "https://m.media-amazon.com/inception.jpg"}}]}
+        with mock.patch.object(manage, "_http_json", return_value=fake_imdb):
+            res = manage.lookup_imdb_suggestion("Inception", 2010, kind="movie")
+        self.assertEqual(res["source"], "imdb")
+        self.assertEqual(res["external_id"], "imdb:tt1375666")
+        self.assertEqual(res["year"], 2010)
+
+        # Kitsu anime API
+        fake_kitsu = {"data": [{"id": "12", "attributes": {"canonicalTitle": "Cowboy Bebop", "slug": "cowboy-bebop", "subtype": "TV", "episodeCount": 26, "status": "finished", "startDate": "1998-04-03", "averageRating": "82.4", "synopsis": "Bounty hunters in space.", "posterImage": {"large": "https://media.kitsu.app/bebop.jpg"}}}]}
+        with mock.patch.object(manage, "_http_json", return_value=fake_kitsu):
+            kres = manage.lookup_kitsu_anime("Cowboy Bebop", 1998, anime_movie=False)
+        self.assertEqual(kres["source"], "kitsu")
+        self.assertEqual(kres["rating"], 8.2)
+        self.assertEqual(kres["seasons"][0]["episodes"], 26)
+
+        # Google Books API
+        fake_gbooks = {"items": [{"id": "abc", "volumeInfo": {"title": "Dune", "authors": ["Frank Herbert"], "publishedDate": "1965", "pageCount": 688, "averageRating": 4.5, "categories": ["Science Fiction"], "description": "Desert planet epic.", "imageLinks": {"thumbnail": "http://books.google.com/cover.jpg&edge=curl"}, "infoLink": "https://books.google.com/dune"}}]}
+        with mock.patch.object(manage, "_http_json", return_value=fake_gbooks):
+            bres = manage.lookup_google_books("Dune", 1965, "Frank Herbert")
+        self.assertEqual(bres["source"], "google-books")
+        self.assertEqual(bres["total_pages"], 688)
+        self.assertEqual(bres["rating"], 9.0)
+        self.assertTrue(bres["image_url"].startswith("https://"))
+
+        # GitHub, PyPI, npm, HN, Spotify oEmbed previews
+        with mock.patch.object(manage, "_http_json", return_value={"full_name": "pallets/flask", "description": "WSGI web app framework", "language": "Python", "stargazers_count": 68000, "topics": ["web", "python"], "created_at": "2010-04-06T00:00:00Z", "owner": {"avatar_url": "https://avatars.githubusercontent.com/u/1"}}):
+            gh = manage.fetch_page_preview("https://github.com/pallets/flask")
+        self.assertEqual(gh["source"], "github")
+        self.assertEqual(gh["title"], "pallets/flask")
+        self.assertIn("python", gh["tags"])
+
+        with mock.patch.object(manage, "_http_json", return_value={"info": {"name": "requests", "version": "2.32.0", "license": "Apache-2.0", "summary": "Python HTTP for Humans.", "keywords": "http,client"}}):
+            py = manage.fetch_page_preview("https://pypi.org/project/requests/")
+        self.assertEqual(py["source"], "pypi")
+        self.assertEqual(py["title"], "requests")
+
+        with mock.patch.object(manage, "_http_json", return_value={"name": "vite", "dist-tags": {"latest": "6.0.0"}, "license": "MIT", "description": "Next generation frontend tooling", "keywords": ["build", "dev-server"]}):
+            np = manage.fetch_page_preview("https://www.npmjs.com/package/vite")
+        self.assertEqual(np["source"], "npm")
+        self.assertEqual(np["title"], "vite")
+
+        with mock.patch.object(manage, "_http_json", return_value={"id": 12345, "title": "Show HN: Example", "by": "alice", "score": 250, "descendants": 42}):
+            hn = manage.fetch_page_preview("https://news.ycombinator.com/item?id=12345")
+        self.assertEqual(hn["source"], "hackernews")
+        self.assertIn("250 pts", hn["meta"])
+
+        with mock.patch.object(manage, "_http_json", return_value={"title": "Cool Track", "author_name": "Artist", "thumbnail_url": "https://i.scdn.co/image/abc", "provider_name": "Spotify"}):
+            sp = manage.fetch_page_preview("https://open.spotify.com/track/xyz")
+        self.assertEqual(sp["source"], "spotify")
+        self.assertEqual(sp["image_url"], "https://i.scdn.co/image/abc")
+
+        # Generic video HTML preview extracts duration, tags/categories, and likes from standard markup
+        sample_video_html = (
+            b'<html><head>'
+            b'<meta property="og:title" content="Sample Clip">'
+            b'<meta property="og:description" content="Sample description.">'
+            b'<meta property="og:image" content="https://cdn.example.com/thumb.jpg">'
+            b'<meta property="video:duration" content="373" />'
+            b'<meta name="ctx" data-context-category="60FPS,Amateur,Compilation" data-context-tag="sample-tag,demo-clip" />'
+            b'<script type="application/ld+json">{"@context":"https://schema.org/","@type":"VideoObject",'
+            b'"name":"Sample Clip","duration":"PT00H06M13S","uploadDate":"2022-06-21T06:02:16+00:00",'
+            b'"author":{"@type":"Person","name":"CreatorName"},'
+            b'"interactionStatistic":[{"@type":"InteractionCounter","interactionType":"https://schema.org/WatchAction","userInteractionCount":6762353},'
+            b'{"@type":"InteractionCounter","interactionType":"https://schema.org/LikeAction","userInteractionCount":11147}]}</script>'
+            b'</head><body>'
+            b'<script>var flashvars_1 = {"video_duration":373,"image_url":"https:\\/\\/cdn.example.com\\/alt.jpg"};</script>'
+            b'<div id="js-shareData" data-duration="373"></div>'
+            b'<script>window.dataLayer = []; window.dataLayer.push({"videodata":{"categories_in_video":"Tutorial,HD,Science"}});</script>'
+            b'<div class="categoriesWrapper"><a data-label="category" href="/video?c=1">Documentary</a></div>'
+            b'</body></html>'
+        )
+        with mock.patch.object(manage, "_http_fetch", return_value=(sample_video_html, "text/html", "https://video.example.org/watch?v=1")):
+            vp = manage.fetch_page_preview("https://video.example.org/watch?v=1")
+        self.assertEqual(vp["title"], "Sample Clip")
+        self.assertEqual(vp["duration_seconds"], 373)
+        self.assertEqual(vp["likes"], 11147)
+        self.assertEqual(vp["year"], 2022)
+        self.assertIn("60fps", vp["tags"])
+        self.assertIn("sample-tag", vp["tags"])
+
+        # Fallback duration from data-duration and inline videoDuration, plus categoriesWrapper tags
+        inline_video_html = (
+            b'<html><head><meta property="og:title" content="Inline Dur"></head>'
+            b'<script>var config = {"captcha": false}; var CLIPS_DATA = {"videoDuration":732,"posterUrl":"https:\\/\\/cdn.example.org\\/poster.jpg"};</script>'
+            b'<div class="categoriesWrapper"><a data-label="category" href="/video?c=2">Music</a><a data-label="tag">Suggest</a></div>'
+            b'<div class="tagsWrapper"><a href="/video/search?search=live">Live</a></div></html>'
+        )
+        with mock.patch.object(manage, "_http_fetch", return_value=(inline_video_html, "text/html", "https://video.example.org/watch?v=2")):
+            vp2 = manage.fetch_page_preview("https://video.example.org/watch?v=2")
+        self.assertEqual(vp2["duration_seconds"], 732)
+        self.assertEqual(vp2["image_url"], "https://cdn.example.org/poster.jpg")
+        self.assertEqual(vp2["tags"], ["music", "live"])
+
+        # Actual CAPTCHA / anti-bot challenge stops cleanly with an explicit error
+        captcha_html = b"<html><title>Just a moment...</title><body>cf-browser-verification</body></html>"
+        with mock.patch.object(manage, "_http_fetch", return_value=(captcha_html, "text/html", "https://video.example.org/watch?v=3")):
+            with self.assertRaises(RuntimeError) as ctx:
+                manage.fetch_page_preview("https://video.example.org/watch?v=3")
+            self.assertIn("CAPTCHA", str(ctx.exception))
+
+    def test_http_fetch_retries_five_times_and_reports_error(self):
+        attempts = []
+
+        def fake_open(req, timeout=None):
+            attempts.append(req.full_url)
+            raise manage.urllib.error.HTTPError(req.full_url, 503, "Service Unavailable", {}, None)
+
+        fake_opener = mock.MagicMock()
+        fake_opener.open.side_effect = fake_open
+        with mock.patch.object(manage, "_assert_public_url"), \
+             mock.patch.object(manage.urllib.request, "build_opener", return_value=fake_opener), \
+             mock.patch.object(manage.time, "sleep"):
+            with self.assertRaises(RuntimeError) as ctx:
+                manage._http_fetch("https://example.com/slow")
+        self.assertEqual(len(attempts), 5)
+        self.assertIn("5 attempts", str(ctx.exception))
+        self.assertIn("HTTP 503", str(ctx.exception))
+
+    def test_refresh_preserves_existing_real_cover_on_failure(self):
+        # Create a real PNG-like thumbnail on disk (>500 bytes)
+        png_bytes = b"\x89PNG\r\n\x1a\n" + (b"\x00" * 600)
+        rel, _aspect = manage.save_thumbnail_bytes("keep-cover-item", png_bytes, "image/png")
+        existing = {
+            "thumbnail": rel,
+            "thumbnail_kind": "preview",
+            "thumbnail_source": "og-preview",
+            "aspect": "landscape",
+        }
+        warnings = []
+        with mock.patch.object(manage, "fetch_page_preview", side_effect=RuntimeError("Failed to load example.com after 5 attempts (HTTP 503 Service Unavailable)")):
+            out_rel, out_kind, out_source, out_aspect, _ = manage.resolve_thumbnail(
+                item_id="keep-cover-item",
+                title="Keep Cover Item",
+                item_type="link",
+                folder="Links",
+                url="https://example.com/down",
+                year=None,
+                summary="",
+                meta="",
+                tags=[],
+                thumbnail_arg=None,
+                diagram_spec=None,
+                flow=None,
+                mal_id=None,
+                no_fetch=False,
+                screenshot=False,
+                warnings=warnings,
+                existing_thumbnail=existing,
+            )
+        self.assertEqual(out_rel, rel)
+        self.assertEqual(out_kind, "preview")
+        self.assertEqual(out_source, "og-preview")
+        self.assertTrue(manage.resolve_storage_path(rel).exists())
+        self.assertTrue(any("Kept existing cover image" in w for w in warnings))
+        self.assertTrue(any("5 attempts" in w for w in warnings))
 
 
 if __name__ == "__main__":

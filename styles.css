@@ -842,8 +842,15 @@ a {
   color: var(--ink);
 }
 
+input::placeholder,
+textarea::placeholder {
+  color: var(--ink-3);
+  opacity: 0.42;
+}
+
 .hero-search input::placeholder {
   color: var(--ink-3);
+  opacity: 0.55;
 }
 
 .hero-kbd {
@@ -1591,6 +1598,30 @@ body.has-selection .select-check,
   white-space: nowrap;
   pointer-events: none;
   z-index: 3;
+}
+
+.i-rating.i-likes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #4ade80;
+}
+
+.l-likes {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  color: #22c55e;
+}
+
+.modal-likes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #22c55e;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Bottom overlay: status tag (left) + bare floating progress (right) */

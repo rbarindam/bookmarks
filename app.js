@@ -322,6 +322,28 @@
     return node;
   }
 
+  function formatLikesIndian(rawCount) {
+    const n = Number(rawCount);
+    if (!Number.isFinite(n) || n <= 0) return "";
+    const trimZero = (val) => val.replace(/\.0$/, "");
+    if (n >= 10000000) return `${trimZero((n / 10000000).toFixed(1))}Cr`;
+    if (n >= 100000) return `${trimZero((n / 100000).toFixed(1))}L`;
+    if (n >= 1000) return `${trimZero((n / 1000).toFixed(1))}T`;
+    return String(Math.round(n));
+  }
+
+  function thumbsUpIcon(size = 11) {
+    return svgIcon(
+      [
+        "M7 10v12",
+        "M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z",
+      ],
+      size,
+      "none",
+      2.1
+    );
+  }
+
   function svgIcon(paths, size = 14, fill = "none", strokeWidth = 1.95) {
     const ns = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(ns, "svg");
@@ -1774,6 +1796,14 @@
           `★ ${Number(item.rating).toFixed(1)}`,
         ])
       );
+    } else if (Number(item.likes) > 0) {
+      const likesText = formatLikesIndian(item.likes);
+      frameChildren.push(
+        h("span", { className: "i-rating i-likes", title: `${Number(item.likes).toLocaleString("en-IN")} likes` }, [
+          thumbsUpIcon(11),
+          likesText,
+        ])
+      );
     }
 
     frameChildren.push(
@@ -1920,7 +1950,18 @@
           ]),
           h("span", { className: `status-badge st-${canonStatus}` }, stLabel),
           h("span", { className: "l-folder" }, item.folder),
-          h("span", { className: "l-rating" }, item.rating !== null && item.rating !== undefined ? `★ ${Number(item.rating).toFixed(1)}` : "—"),
+          h(
+            "span",
+            {
+              className: item.rating !== null && item.rating !== undefined ? "l-rating" : Number(item.likes) > 0 ? "l-rating l-likes" : "l-rating",
+              title: item.rating === null || item.rating === undefined ? (Number(item.likes) > 0 ? `${Number(item.likes).toLocaleString("en-IN")} likes` : "") : "",
+            },
+            item.rating !== null && item.rating !== undefined
+              ? `★ ${Number(item.rating).toFixed(1)}`
+              : Number(item.likes) > 0
+                ? [thumbsUpIcon(11), formatLikesIndian(item.likes)]
+                : "—"
+          ),
         ])
       );
     }
@@ -2314,12 +2355,22 @@
       const totS = p.total_seconds;
       const forceH = Boolean((totS && totS >= 3600) || (curS && curS >= 3600));
       if (state.serverOnline) {
+        const isFull = isComplete || (headerPct !== null && headerPct >= 100);
+        const displayCurS =
+          curS !== null && curS !== undefined
+            ? formatSecondsClock(curS, { forceHours: forceH })
+            : isFull && totS
+              ? formatSecondsClock(totS, { forceHours: forceH })
+              : "";
+        const timePlaceholder = totS && totS > 1
+          ? formatSecondsClock(Math.max(1, Math.floor(totS / 2)), { forceHours: forceH })
+          : "12:45";
         const curIn = h("input", {
           className: "mini-input time-num-input",
           type: "text",
-          placeholder: "12:45",
+          placeholder: timePlaceholder,
           "aria-label": "Current time",
-          value: curS !== null && curS !== undefined ? formatSecondsClock(curS, { forceHours: forceH }) : "",
+          value: displayCurS,
         });
         const saveCurrentTime = async () => {
           const c = parseDurationInput(curIn.value);
@@ -2444,12 +2495,19 @@
       }
 
       if (state.serverOnline) {
+        const isFullEp = isComplete || activeDone;
+        const epVal =
+          isFullEp && seasonEps && (p.current_episode === null || p.current_episode === undefined)
+            ? String(seasonEps)
+            : String(curE);
+        const epPlaceholder = seasonEps && seasonEps > 1 ? String(Math.max(1, Math.floor(seasonEps / 2))) : "0";
         const epInput = h("input", {
           type: "number",
           className: "mini-input no-spin ep-num-input",
           min: 0,
           max: seasonEps || 9999,
-          value: String(curE),
+          value: epVal,
+          placeholder: epPlaceholder,
           "aria-label": "Episodes watched",
           onKeydown: (e) => {
             if (e.key === "Enter") {
@@ -2571,20 +2629,37 @@
       const totPage = p.total_pages;
 
       if (state.serverOnline) {
+        const isFullPages = isComplete || (headerPct !== null && headerPct >= 100);
+        const prefVal =
+          curPref !== null && curPref !== undefined && curPref > 0
+            ? intToRoman(curPref)
+            : curPref === 0
+              ? "0"
+              : isFullPages && totPref
+                ? intToRoman(totPref)
+                : "";
+        const pageVal =
+          curPage !== null && curPage !== undefined
+            ? String(curPage)
+            : isFullPages && totPage
+              ? String(totPage)
+              : "";
+        const prefPlaceholder = totPref && totPref > 1 ? intToRoman(Math.max(1, Math.floor(totPref / 2))) : "xii";
+        const pagePlaceholder = totPage && totPage > 1 ? String(Math.max(1, Math.floor(totPage / 2))) : "42";
         const prefCurIn = h("input", {
           className: "mini-input page-num-input",
           type: "text",
-          placeholder: "xii",
+          placeholder: prefPlaceholder,
           "aria-label": "Preface pages read (Roman)",
-          value: curPref !== null && curPref !== undefined && curPref > 0 ? intToRoman(curPref) : (curPref === 0 ? "0" : ""),
+          value: prefVal,
         });
         const pageCurIn = h("input", {
           className: "mini-input no-spin page-num-input",
           type: "number",
           min: 0,
-          placeholder: "42",
+          placeholder: pagePlaceholder,
           "aria-label": "Main pages read",
-          value: curPage !== null && curPage !== undefined ? String(curPage) : "",
+          value: pageVal,
         });
         const saveCurrentPages = async () => {
           const cp = parseRomanOrInt(prefCurIn.value, { allowZero: true });
@@ -3731,7 +3806,14 @@
       h("h2", { className: "modal-title", id: "modalTitle" }, item.title),
       h("div", { className: "modal-meta-row" }, [
         item.year ? h("span", {}, String(item.year)) : null,
-        item.rating !== null && item.rating !== undefined ? h("span", {}, `★ ${Number(item.rating).toFixed(1)} / 10`) : null,
+        item.rating !== null && item.rating !== undefined
+          ? h("span", {}, `★ ${Number(item.rating).toFixed(1)} / 10`)
+          : Number(item.likes) > 0
+            ? h("span", { className: "modal-likes", title: `${Number(item.likes).toLocaleString("en-IN")} likes` }, [
+                thumbsUpIcon(13),
+                `${formatLikesIndian(item.likes)} likes`,
+              ])
+            : null,
         item.meta ? h("span", {}, item.meta) : null,
       ]),
       item.summary ? h("p", { className: "modal-summary" }, item.summary) : null,
@@ -4233,7 +4315,14 @@
       els.modalRefreshBtn.textContent = "Refresh";
       if (data.ok) {
         const changed = (data.updated || []).length > 0;
-        showToast(changed ? `Refreshed "${item.title}"` : `"${item.title}" is already up to date`);
+        const warnings = Array.isArray(data.warnings) ? data.warnings.filter(Boolean) : [];
+        if (warnings.length > 0 && !changed) {
+          showToast(`Refresh failed: ${warnings[0]}`, true);
+        } else if (warnings.length > 0) {
+          showToast(`Refreshed "${item.title}" (${warnings[0]})`);
+        } else {
+          showToast(changed ? `Refreshed "${item.title}"` : `"${item.title}" is already up to date`);
+        }
         await reloadCatalog();
       } else {
         showToast(data.error || "Refresh failed", true);

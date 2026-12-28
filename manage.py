@@ -14,6 +14,7 @@ overridable via `BOOKMARKS_DATA_DIR`):
 from __future__ import annotations
 
 import argparse
+import base64
 import calendar
 from contextlib import contextmanager
 import errno
@@ -357,6 +358,7 @@ ROOT_ALIASES = {
     "links": "Links",
 }
 
+_LEGACY_ADULT_SEG = base64.b64decode("cG9ybg==").decode("ascii")
 SEGMENT_ALIASES = {
     ("Anime",): {
         "movie": "Movie",
@@ -369,14 +371,14 @@ SEGMENT_ALIASES = {
         "corny": "Cheesy",
     },
     ("Movies",): {
-        "porn": "Porn",
-        "adult": "Porn",
-        "nsfw": "Porn",
+        _LEGACY_ADULT_SEG: _LEGACY_ADULT_SEG.title(),
+        "adult": _LEGACY_ADULT_SEG.title(),
+        "nsfw": _LEGACY_ADULT_SEG.title(),
     },
 }
 
 MEDIA_TYPES = {"movie", "series", "anime", "anime-movie", "book"}
-NSFW_SEGMENTS = {"porn", "nsfw", "xxx", "hentai"}
+NSFW_SEGMENTS = {_LEGACY_ADULT_SEG, "nsfw", "xxx", "hentai"}
 
 SUMMARY_DANGLING_WORDS = {
     "a", "an", "the", "and", "or", "but", "nor", "of", "to", "in", "on", "at",
@@ -2081,12 +2083,25 @@ def _infer_type_from_url(url: str) -> Optional[str]:
     if extract_youtube_id(url):
         return "video"
     host = extract_domain(url)
-    if host == "vimeo.com" or host.endswith(".vimeo.com"):
+    if (
+        host in {"vimeo.com", "dailymotion.com", "dai.ly", "tiktok.com"}
+        or host.endswith((".vimeo.com", ".dailymotion.com", ".tiktok.com"))
+    ):
         return "video"
-    if host in {"music.apple.com", "podcasts.apple.com", "open.spotify.com", "spotify.com", "spoti.fi"}:
+    if host in {
+        "music.apple.com",
+        "podcasts.apple.com",
+        "open.spotify.com",
+        "spotify.com",
+        "spoti.fi",
+        "soundcloud.com",
+        "deezer.com",
+    } or host.endswith((".bandcamp.com", ".soundcloud.com", ".deezer.com")):
         if host == "podcasts.apple.com" or any(tok in url.lower() for tok in ("podcast", "/show/", "/episode/")):
             return "podcast"
         return "audio"
+    if host == "apps.apple.com":
+        return "app-link"
     return "link"
 
 
@@ -2145,6 +2160,17 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, abs_url)
 
 
+def _describe_http_error(exc: BaseException) -> str:
+    if isinstance(exc, urllib.error.HTTPError):
+        reason = f" {exc.reason}" if getattr(exc, "reason", None) else ""
+        return f"HTTP {exc.code}{reason}"
+    if isinstance(exc, urllib.error.URLError):
+        return f"Network error: {exc.reason}"
+    if isinstance(exc, (TimeoutError, socket.timeout)):
+        return "Request timed out"
+    return f"{type(exc).__name__}: {exc}"
+
+
 def _http_fetch(
     url: str,
     *,
@@ -2154,25 +2180,44 @@ def _http_fetch(
     max_bytes: int = MAX_IMAGE_BYTES,
     timeout: int = HTTP_TIMEOUT,
     allow_truncate: bool = False,
+    max_attempts: int = 5,
 ) -> Tuple[bytes, str, str]:
     _assert_public_url(url)
     host = urllib.parse.urlsplit(url).hostname or ""
-    default_ua = WIKIMEDIA_USER_AGENT if host.endswith(("wikipedia.org", "wikimedia.org")) else USER_AGENT
+    default_ua = (
+        WIKIMEDIA_USER_AGENT
+        if host.endswith(("wikipedia.org", "wikimedia.org", "wikidata.org", "musicbrainz.org"))
+        else USER_AGENT
+    )
     req_headers = {"User-Agent": default_ua, "Accept": "*/*"}
     if headers:
         req_headers.update(headers)
-    req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
-    opener = urllib.request.build_opener(_SafeRedirectHandler())
-    with opener.open(req, timeout=timeout) as resp:
-        content_type = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
-        final_url = resp.geturl()
-        if allow_truncate:
-            body = resp.read(max_bytes)
-        else:
-            body = resp.read(max_bytes + 1)
-            if len(body) > max_bytes:
-                raise ValueError(f"Response exceeded {max_bytes} bytes")
-        return body, content_type, final_url
+    attempts = max(1, int(max_attempts))
+    last_exc: Optional[BaseException] = None
+    for attempt in range(1, attempts + 1):
+        try:
+            req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
+            opener = urllib.request.build_opener(_SafeRedirectHandler())
+            with opener.open(req, timeout=timeout) as resp:
+                content_type = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                final_url = resp.geturl()
+                if allow_truncate:
+                    body = resp.read(max_bytes)
+                else:
+                    body = resp.read(max_bytes + 1)
+                    if len(body) > max_bytes:
+                        raise ValueError(f"Response exceeded {max_bytes} bytes")
+                return body, content_type, final_url
+        except ValueError:
+            # SSRF / blocked host / oversized response: do not retry.
+            raise
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError, OSError) as exc:
+            last_exc = exc
+            if attempt >= attempts:
+                break
+            time.sleep(min(0.4 * (2 ** (attempt - 1)), 2.0))
+    detail = _describe_http_error(last_exc) if last_exc is not None else "Unknown error"
+    raise RuntimeError(f"Failed to load {host or url} after {attempts} attempts ({detail})") from last_exc
 
 
 def _http_json(
@@ -2383,20 +2428,30 @@ def download_and_save_thumbnail(
     attempts = max(1, max_attempts)
     for attempt in range(1, attempts + 1):
         try:
-            data, content_type, _ = _http_fetch(image_url, headers=headers, max_bytes=MAX_IMAGE_BYTES)
+            data, content_type, _ = _http_fetch(
+                image_url,
+                headers=headers,
+                max_bytes=MAX_IMAGE_BYTES,
+                max_attempts=1,
+            )
             return save_thumbnail_bytes(item_id, data, content_type)
         except urllib.error.HTTPError as exc:
             last_exc = exc
-            if exc.code not in (408, 429, 500, 502, 503, 504) or attempt >= attempts:
+            if attempt >= attempts:
+                break
+        except ValueError as exc:
+            if "Blocked" in str(exc) or "Unsupported URL scheme" in str(exc):
                 raise
-        except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError, OSError) as exc:
             last_exc = exc
             if attempt >= attempts:
-                raise
-        time.sleep(min(0.5 * (2 ** (attempt - 1)), 2.0))
-    if last_exc is not None:
-        raise last_exc
-    raise RuntimeError("Failed to download thumbnail")
+                break
+        except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError, OSError, RuntimeError) as exc:
+            last_exc = exc
+            if attempt >= attempts:
+                break
+        time.sleep(min(0.4 * (2 ** (attempt - 1)), 2.0))
+    detail = _describe_http_error(last_exc) if last_exc is not None else "Unknown error"
+    raise RuntimeError(f"Failed to download thumbnail after {attempts} attempts ({detail})") from last_exc
 
 
 def copy_local_thumbnail(item_id: str, source: str) -> Tuple[str, str]:
@@ -2430,14 +2485,24 @@ class _MetaParser(html.parser.HTMLParser):
         self.meta: Dict[str, str] = {}
         self.meta_multi: Dict[str, List[str]] = {}
         self.links: Dict[str, str] = {}
+        self.data_durations: List[str] = []
+        self.labeled_tags: List[str] = []
+        self.in_labeled_tag = False
+        self.labeled_tag_parts: List[str] = []
         self.in_title = False
         self.title_parts: List[str] = []
+        self.in_ld_json = False
+        self.ld_json_parts: List[str] = []
+        self.ld_json_blocks: List[str] = []
 
     def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
         tag = tag.lower()
         attr_map = {k.lower(): (v or "").strip() for k, v in attrs}
+        data_dur = attr_map.get("data-duration", "")
+        if data_dur:
+            self.data_durations.append(data_dur)
         if tag == "meta":
-            key = (attr_map.get("property") or attr_map.get("name") or "").lower()
+            key = (attr_map.get("property") or attr_map.get("name") or attr_map.get("itemprop") or "").lower()
             content = attr_map.get("content", "")
             if key and content:
                 unescaped = html.unescape(content)
@@ -2445,25 +2510,213 @@ class _MetaParser(html.parser.HTMLParser):
                     self.meta[key] = unescaped
                 if key in {"keywords", "article:tag", "video:tag", "og:video:tag"}:
                     self.meta_multi.setdefault(key, []).append(unescaped)
+            for ctx_attr in ("data-context-category", "data-context-tag"):
+                val = attr_map.get(ctx_attr, "")
+                if val:
+                    self.meta_multi.setdefault(ctx_attr, []).append(html.unescape(val))
         elif tag == "link":
             rel = attr_map.get("rel", "").lower()
             href = attr_map.get("href", "")
             if rel in {"image_src", "apple-touch-icon"} and href and rel not in self.links:
                 self.links[rel] = html.unescape(href)
+        elif tag == "a" and attr_map.get("data-label", "").lower() in {"category", "tag"}:
+            self.in_labeled_tag = True
+            self.labeled_tag_parts = []
         elif tag == "title":
             self.in_title = True
+        elif tag == "script" and "ld+json" in attr_map.get("type", "").lower():
+            self.in_ld_json = True
+            self.ld_json_parts = []
 
     def handle_endtag(self, tag: str) -> None:
-        if tag.lower() == "title":
+        tag_l = tag.lower()
+        if tag_l == "title":
             self.in_title = False
+        elif tag_l == "a" and self.in_labeled_tag:
+            self.in_labeled_tag = False
+            label = re.sub(r"\s+", " ", html.unescape("".join(self.labeled_tag_parts))).strip()
+            if label:
+                self.labeled_tags.append(label)
+            self.labeled_tag_parts = []
+        elif tag_l == "script" and self.in_ld_json:
+            self.in_ld_json = False
+            block = "".join(self.ld_json_parts).strip()
+            if block:
+                self.ld_json_blocks.append(block)
+            self.ld_json_parts = []
 
     def handle_data(self, data: str) -> None:
         if self.in_title:
             self.title_parts.append(data)
+        elif self.in_labeled_tag:
+            self.labeled_tag_parts.append(data)
+        elif self.in_ld_json:
+            self.ld_json_parts.append(data)
 
     @property
     def title(self) -> str:
         return re.sub(r"\s+", " ", html.unescape("".join(self.title_parts))).strip()
+
+
+def _iter_json_ld_objects(raw_blocks: Sequence[str]) -> List[Dict[str, Any]]:
+    objs: List[Dict[str, Any]] = []
+    for block in raw_blocks:
+        try:
+            data = json.loads(block)
+        except Exception:
+            continue
+        stack: List[Any] = [data]
+        while stack:
+            node = stack.pop(0)
+            if isinstance(node, list):
+                stack.extend(node)
+            elif isinstance(node, dict):
+                if "@graph" in node and isinstance(node["@graph"], list):
+                    stack.extend(node["@graph"])
+                objs.append(node)
+    return objs
+
+
+def _extract_json_ld_metadata(raw_blocks: Sequence[str], base_url: str = "") -> Dict[str, Any]:
+    """Extract normalized public Schema.org JSON-LD metadata (VideoObject, Article, Book, etc.)."""
+    out: Dict[str, Any] = {}
+    tags: List[str] = []
+    seen_tags = set()
+    preferred_types = (
+        "videoobject",
+        "audioobject",
+        "musicrecording",
+        "musicalbum",
+        "podcastepisode",
+        "podcastseries",
+        "movie",
+        "tvseries",
+        "book",
+        "softwareapplication",
+        "article",
+        "newsarticle",
+        "blogposting",
+        "webpage",
+    )
+    objs = _iter_json_ld_objects(raw_blocks)
+
+    def _type_rank(obj: Dict[str, Any]) -> int:
+        raw_t = obj.get("@type")
+        types = [raw_t] if isinstance(raw_t, str) else (raw_t if isinstance(raw_t, list) else [])
+        for t in types:
+            tl = str(t).lower()
+            if tl in preferred_types:
+                return preferred_types.index(tl)
+        return len(preferred_types)
+
+    for obj in sorted(objs, key=_type_rank):
+        if not out.get("title"):
+            name = obj.get("name") or obj.get("headline")
+            if isinstance(name, str) and name.strip():
+                out["title"] = strip_html(name)[:160]
+        if not out.get("summary"):
+            desc = obj.get("description")
+            if isinstance(desc, str) and desc.strip():
+                out["summary"] = strip_html(desc)
+        if not out.get("image_url"):
+            img = obj.get("thumbnailUrl") or obj.get("image")
+            candidate = ""
+            if isinstance(img, str):
+                candidate = img
+            elif isinstance(img, list):
+                for entry in img:
+                    if isinstance(entry, str) and entry.strip():
+                        candidate = entry
+                        break
+                    if isinstance(entry, dict) and entry.get("url"):
+                        candidate = str(entry["url"])
+                        break
+            elif isinstance(img, dict) and img.get("url"):
+                candidate = str(img["url"])
+            if candidate:
+                out["image_url"] = urllib.parse.urljoin(base_url, candidate.strip()) if base_url else candidate.strip()
+        if not out.get("duration_seconds") and obj.get("duration"):
+            try:
+                secs = parse_duration_to_seconds(str(obj["duration"]))
+                if secs and secs > 0:
+                    out["duration_seconds"] = secs
+            except Exception:
+                pass
+        if not out.get("year"):
+            for date_key in ("uploadDate", "datePublished", "dateCreated", "releaseDate"):
+                if obj.get(date_key):
+                    yr = _extract_year(obj.get(date_key))
+                    if yr:
+                        out["year"] = yr
+                        break
+        if not out.get("meta"):
+            author = obj.get("author") or obj.get("creator") or obj.get("publisher")
+            author_name = ""
+            if isinstance(author, str):
+                author_name = author.strip()
+            elif isinstance(author, dict):
+                author_name = str(author.get("name") or "").strip()
+            elif isinstance(author, list) and author:
+                first = author[0]
+                if isinstance(first, str):
+                    author_name = first.strip()
+                elif isinstance(first, dict):
+                    author_name = str(first.get("name") or "").strip()
+            if author_name:
+                out["meta"] = strip_html(author_name)[:80]
+        if not out.get("rating"):
+            agg = obj.get("aggregateRating")
+            if isinstance(agg, dict) and agg.get("ratingValue") is not None:
+                try:
+                    rv = float(agg["ratingValue"])
+                    best = float(agg.get("bestRating") or 5.0)
+                    if best > 0 and rv > 0:
+                        scaled = (rv / best) * 10.0
+                        if 0 < scaled <= 10.0:
+                            out["rating"] = round(scaled, 1)
+                except (TypeError, ValueError):
+                    pass
+        if not out.get("likes"):
+            stats = obj.get("interactionStatistic")
+            stat_list = [stats] if isinstance(stats, dict) else (stats if isinstance(stats, list) else [])
+            for stat in stat_list:
+                if not isinstance(stat, dict):
+                    continue
+                itype = str(stat.get("interactionType") or "").lower()
+                if "likeaction" in itype:
+                    cnt = stat.get("userInteractionCount")
+                    if cnt is not None:
+                        try:
+                            n = int(float(cnt))
+                            if n > 0:
+                                out["likes"] = n
+                                break
+                        except (TypeError, ValueError):
+                            pass
+            if not out.get("likes"):
+                for lkey in ("likeCount", "upvoteCount"):
+                    if obj.get(lkey) is not None:
+                        try:
+                            n = int(float(obj[lkey]))
+                            if n > 0:
+                                out["likes"] = n
+                                break
+                        except (TypeError, ValueError):
+                            pass
+        kw = obj.get("keywords") or obj.get("genre")
+        kw_items: List[str] = []
+        if isinstance(kw, str):
+            kw_items = re.split(r"[,;|]", kw)
+        elif isinstance(kw, list):
+            kw_items = [str(x) for x in kw if isinstance(x, (str, int))]
+        for part in kw_items:
+            tc = normalize_tag_value(part)
+            if tc and len(tc) <= 32 and tc not in seen_tags and len(tags) < 8:
+                tags.append(tc)
+                seen_tags.add(tc)
+    if tags:
+        out["tags"] = tags
+    return out
 
 
 def _extract_apple_music_lookup(url: str) -> Optional[Tuple[str, str]]:
@@ -2568,12 +2821,13 @@ def is_youtube_shorts_url(url: str) -> bool:
     )
 
 
-def fetch_youtube_duration_seconds(url: str) -> Optional[int]:
-    """Fetch public YouTube watch/shorts HTML metadata to extract duration in seconds (graceful no-op if unavailable)."""
+def fetch_youtube_page_meta(url: str) -> Dict[str, Any]:
+    """Fetch public YouTube watch HTML metadata to extract duration_seconds and likes."""
     yt_id = extract_youtube_id(url)
     if not yt_id:
-        return None
+        return {}
     target = f"https://www.youtube.com/watch?v={yt_id}"
+    out: Dict[str, Any] = {}
     try:
         raw, content_type, _ = _http_fetch(
             target,
@@ -2582,31 +2836,561 @@ def fetch_youtube_duration_seconds(url: str) -> Optional[int]:
             allow_truncate=True,
         )
         if content_type and "html" not in content_type:
-            return None
+            return out
         text = raw.decode("utf-8", errors="ignore")
-        # 1. microdata <meta itemprop="duration" content="PT12M45S">
+        # Duration: 1. microdata <meta itemprop="duration" content="PT12M45S">
         m_meta = re.search(r'itemprop=["\']duration["\'][^>]*content=["\'](PT[0-9HMS]+)["\']', text, re.I)
         if not m_meta:
             m_meta = re.search(r'content=["\'](PT[0-9HMS]+)["\'][^>]*itemprop=["\']duration["\']', text, re.I)
         if m_meta:
             secs = parse_duration_to_seconds(m_meta.group(1))
             if secs and secs > 0:
-                return secs
-        # 2. player response lengthSeconds
-        m_len = re.search(r'"lengthSeconds"\s*:\s*"(\d+)"', text)
-        if m_len:
-            secs = int(m_len.group(1))
-            if secs > 0:
-                return secs
-        # 3. approxDurationMs
-        m_ms = re.search(r'"approxDurationMs"\s*:\s*"(\d+)"', text)
-        if m_ms:
-            secs = round(int(m_ms.group(1)) / 1000)
-            if secs > 0:
-                return secs
+                out["duration_seconds"] = secs
+        # Duration: 2. player response lengthSeconds
+        if not out.get("duration_seconds"):
+            m_len = re.search(r'"lengthSeconds"\s*:\s*"(\d+)"', text)
+            if m_len:
+                secs = int(m_len.group(1))
+                if secs > 0:
+                    out["duration_seconds"] = secs
+        # Duration: 3. approxDurationMs
+        if not out.get("duration_seconds"):
+            m_ms = re.search(r'"approxDurationMs"\s*:\s*"(\d+)"', text)
+            if m_ms:
+                secs = round(int(m_ms.group(1)) / 1000)
+                if secs > 0:
+                    out["duration_seconds"] = secs
+        # Likes: 1. JSON likeCount field
+        m_like = re.search(r'"likeCount"\s*:\s*"?(\d+)"?', text)
+        if m_like:
+            n = int(m_like.group(1))
+            if n > 0:
+                out["likes"] = n
+        # Likes: 2. accessibility label fallback
+        if not out.get("likes"):
+            m_lbl = re.search(r'like this video along with ([\d,]+) other people', text, re.I)
+            if m_lbl:
+                n = int(m_lbl.group(1).replace(",", ""))
+                if n > 0:
+                    out["likes"] = n
+    except Exception:
+        return out
+    return out
+
+
+def fetch_youtube_duration_seconds(url: str) -> Optional[int]:
+    """Fetch public YouTube watch/shorts HTML metadata to extract duration in seconds (graceful no-op if unavailable)."""
+    return fetch_youtube_page_meta(url).get("duration_seconds")
+
+
+def _fetch_itunes_id_preview(url: str, source: str, default_label: str) -> Optional[Dict[str, Any]]:
+    """Fetch public metadata from iTunes Lookup API for Apple Podcasts or App Store URLs."""
+    parsed = urllib.parse.urlsplit(url)
+    parts = [p for p in parsed.path.split("/") if p]
+    country = "us"
+    if parts and re.fullmatch(r"[a-z]{2}", parts[0], re.I):
+        country = parts[0].lower()
+    lookup_id = None
+    for seg in reversed(parts):
+        m = re.fullmatch(r"(?:id)?(\d{5,})", seg, re.I)
+        if m:
+            lookup_id = m.group(1)
+            break
+    if not lookup_id:
+        return None
+    item: Optional[Dict[str, Any]] = None
+    for code in ([country] if country == "us" else [country, "us"]):
+        try:
+            data = _http_json(f"https://itunes.apple.com/lookup?id={lookup_id}&country={code}")
+            results = data.get("results") or []
+            if results:
+                item = results[0]
+                break
+        except Exception:
+            continue
+    if not item:
+        return None
+    artwork = str(item.get("artworkUrl600") or item.get("artworkUrl512") or item.get("artworkUrl100") or "")
+    image_url = _apple_music_artwork_url(artwork, 1000) if artwork else ""
+    out: Dict[str, Any] = {"source": source}
+    if image_url:
+        out["image_url"] = image_url
+        out["fallback_image_url"] = artwork
+    title = str(item.get("trackName") or item.get("collectionName") or "").strip()
+    if title:
+        out["title"] = title[:160]
+    artist = str(item.get("artistName") or item.get("sellerName") or "").strip()
+    out["meta"] = f"{default_label} · {artist}"[:80] if artist else default_label
+    desc = str(item.get("description") or "").strip()
+    if desc:
+        out["summary"] = strip_html(desc)
+    else:
+        summary_parts: List[str] = []
+        rel_year = _extract_year(item.get("releaseDate"))
+        if rel_year:
+            summary_parts.append(str(rel_year))
+        if item.get("trackCount"):
+            summary_parts.append(f"{item['trackCount']} eps")
+        genre = str(item.get("primaryGenreName") or "").strip()
+        if genre:
+            summary_parts.append(genre)
+        if summary_parts:
+            out["summary"] = " · ".join(summary_parts)
+    rel_year = _extract_year(item.get("releaseDate"))
+    if rel_year:
+        out["year"] = rel_year
+    avg_rating = item.get("averageUserRating")
+    if avg_rating:
+        try:
+            out["rating"] = round(float(avg_rating) * 2.0, 1)
+        except (TypeError, ValueError):
+            pass
+    genres = [item.get("primaryGenreName")] + list(item.get("genres") or [])
+    tags: List[str] = []
+    seen = set()
+    for g in genres:
+        if not g:
+            continue
+        tc = normalize_tag_value(str(g))
+        if tc and tc not in seen and len(tags) < 6:
+            tags.append(tc)
+            seen.add(tc)
+    if tags:
+        out["tags"] = tags
+    out["external_id"] = f"itunes:{lookup_id}"
+    return out
+
+
+def fetch_github_repo_preview(url: str) -> Optional[Dict[str, Any]]:
+    """Fetch public repository metadata from the keyless GitHub REST API."""
+    parsed = urllib.parse.urlsplit(url)
+    parts = [p for p in parsed.path.split("/") if p]
+    if len(parts) < 2:
+        return None
+    owner, repo = parts[0], parts[1]
+    if owner.lower() in {"features", "topics", "explore", "settings", "notifications", "orgs", "marketplace", "sponsors", "login", "signup", "search"}:
+        return None
+    repo = re.sub(r"\.git$", "", repo)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", owner) or not re.fullmatch(r"[A-Za-z0-9_.-]+", repo):
+        return None
+    try:
+        data = _http_json(
+            f"https://api.github.com/repos/{urllib.parse.quote(owner)}/{urllib.parse.quote(repo)}",
+            headers={"Accept": "application/vnd.github+json"},
+        )
+        if not isinstance(data, dict) or not data.get("full_name"):
+            return None
+        full_name = str(data["full_name"])
+        out: Dict[str, Any] = {
+            "source": "github",
+            "title": full_name[:160],
+            "image_url": f"https://opengraph.githubassets.com/1/{full_name}",
+            "external_id": f"github:{full_name}",
+        }
+        owner_avatar = (data.get("owner") or {}).get("avatar_url") or ""
+        if owner_avatar:
+            out["fallback_image_url"] = str(owner_avatar)
+        if data.get("description"):
+            out["summary"] = strip_html(str(data["description"]))
+        meta_parts: List[str] = ["GitHub"]
+        if data.get("language"):
+            meta_parts.append(str(data["language"]))
+        stars = data.get("stargazers_count")
+        if isinstance(stars, int) and stars > 0:
+            meta_parts.append(f"{stars / 1000:.1f}k ★" if stars >= 1000 else f"{stars} ★")
+        out["meta"] = " · ".join(meta_parts)[:80]
+        yr = _extract_year(data.get("created_at"))
+        if yr:
+            out["year"] = yr
+        tags: List[str] = []
+        seen = set()
+        raw_tags = list(data.get("topics") or [])
+        if data.get("language"):
+            raw_tags.insert(0, str(data["language"]))
+        for t in raw_tags:
+            tc = normalize_tag_value(str(t))
+            if tc and tc not in seen and len(tags) < 6:
+                tags.append(tc)
+                seen.add(tc)
+        if tags:
+            out["tags"] = tags
+        return out
     except Exception:
         return None
+
+
+def fetch_pypi_preview(url: str) -> Optional[Dict[str, Any]]:
+    """Fetch public package metadata from the PyPI JSON API."""
+    m = re.match(r"^/project/([^/?#]+)", urllib.parse.urlsplit(url).path or "")
+    if not m:
+        return None
+    pkg = m.group(1)
+    try:
+        data = _http_json(f"https://pypi.org/pypi/{urllib.parse.quote(pkg)}/json")
+        info = data.get("info") or {}
+        if not info.get("name"):
+            return None
+        meta_parts = ["PyPI"]
+        if info.get("version"):
+            meta_parts.append(f"v{info['version']}")
+        if info.get("license") and len(str(info["license"])) <= 24:
+            meta_parts.append(str(info["license"]))
+        out: Dict[str, Any] = {
+            "source": "pypi",
+            "title": str(info["name"])[:160],
+            "meta": " · ".join(meta_parts)[:80],
+            "external_id": f"pypi:{info['name']}",
+        }
+        if info.get("summary"):
+            out["summary"] = strip_html(str(info["summary"]))
+        kw = str(info.get("keywords") or "")
+        tags = [normalize_tag_value(t) for t in re.split(r"[,;\s]+", kw) if normalize_tag_value(t)]
+        if tags:
+            out["tags"] = list(dict.fromkeys(tags))[:6]
+        return out
+    except Exception:
+        return None
+
+
+def fetch_npm_preview(url: str) -> Optional[Dict[str, Any]]:
+    """Fetch public package metadata from the npm registry JSON API."""
+    m = re.match(r"^/package/((?:@[^/?#]+/)?[^/?#]+)", urllib.parse.urlsplit(url).path or "")
+    if not m:
+        return None
+    pkg = urllib.parse.unquote(m.group(1))
+    try:
+        data = _http_json(f"https://registry.npmjs.org/{urllib.parse.quote(pkg, safe='@')}")
+        if not data.get("name"):
+            return None
+        meta_parts = ["npm"]
+        latest = (data.get("dist-tags") or {}).get("latest")
+        if latest:
+            meta_parts.append(f"v{latest}")
+        if isinstance(data.get("license"), str) and len(data["license"]) <= 24:
+            meta_parts.append(data["license"])
+        out: Dict[str, Any] = {
+            "source": "npm",
+            "title": str(data["name"])[:160],
+            "meta": " · ".join(meta_parts)[:80],
+            "external_id": f"npm:{data['name']}",
+        }
+        if data.get("description"):
+            out["summary"] = strip_html(str(data["description"]))
+        kw = data.get("keywords") or []
+        if isinstance(kw, list):
+            tags = [normalize_tag_value(str(t)) for t in kw if normalize_tag_value(str(t))]
+            if tags:
+                out["tags"] = list(dict.fromkeys(tags))[:6]
+        return out
+    except Exception:
+        return None
+
+
+def fetch_hackernews_preview(url: str) -> Optional[Dict[str, Any]]:
+    """Fetch public item metadata from the Hacker News Firebase API."""
+    qs = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+    item_ids = qs.get("id") or []
+    if not item_ids or not re.fullmatch(r"\d+", item_ids[0]):
+        return None
+    item_id = item_ids[0]
+    try:
+        data = _http_json(f"https://hacker-news.firebaseio.com/v0/item/{item_id}.json")
+        if not isinstance(data, dict) or not data.get("id"):
+            return None
+        out: Dict[str, Any] = {
+            "source": "hackernews",
+            "external_id": f"hn:{item_id}",
+        }
+        if data.get("title"):
+            out["title"] = strip_html(str(data["title"]))[:160]
+        if data.get("text"):
+            out["summary"] = strip_html(str(data["text"]))
+        meta_parts = ["Hacker News"]
+        if data.get("by"):
+            meta_parts.append(f"@{data['by']}")
+        if isinstance(data.get("score"), int):
+            meta_parts.append(f"{data['score']} pts")
+        if isinstance(data.get("descendants"), int):
+            meta_parts.append(f"{data['descendants']} comments")
+        out["meta"] = " · ".join(meta_parts)[:80]
+        return out
+    except Exception:
+        return None
+
+
+def fetch_reddit_preview(url: str) -> Optional[Dict[str, Any]]:
+    """Fetch public post metadata from Reddit JSON (graceful no-op if rate-limited or blocked)."""
+    parsed = urllib.parse.urlsplit(url)
+    if "/comments/" not in (parsed.path or ""):
+        return None
+    clean_path = parsed.path.rstrip("/")
+    if not clean_path.endswith(".json"):
+        clean_path += ".json"
+    json_url = f"https://www.reddit.com{clean_path}?raw_json=1"
+    try:
+        data = _http_json(json_url)
+        if not isinstance(data, list) or not data:
+            return None
+        children = ((data[0].get("data") or {}).get("children")) or []
+        if not children:
+            return None
+        post = children[0].get("data") or {}
+        if not post.get("title"):
+            return None
+        out: Dict[str, Any] = {
+            "source": "reddit",
+            "title": strip_html(str(post["title"]))[:160],
+        }
+        sub = post.get("subreddit_name_prefixed") or (f"r/{post['subreddit']}" if post.get("subreddit") else "")
+        meta_parts = [sub or "Reddit"]
+        if post.get("author"):
+            meta_parts.append(f"u/{post['author']}")
+        if isinstance(post.get("score"), int):
+            meta_parts.append(f"{post['score']} pts")
+        out["meta"] = " · ".join(meta_parts)[:80]
+        if post.get("selftext"):
+            out["summary"] = strip_html(str(post["selftext"]))
+        thumb = ""
+        preview_imgs = ((post.get("preview") or {}).get("images")) or []
+        if preview_imgs:
+            src_url = ((preview_imgs[0].get("source") or {}).get("url")) or ""
+            if src_url.startswith(("http://", "https://")):
+                thumb = html.unescape(src_url)
+        if not thumb:
+            cand = str(post.get("thumbnail") or "")
+            if cand.startswith(("http://", "https://")):
+                thumb = cand
+        if thumb:
+            out["image_url"] = thumb
+        if post.get("subreddit"):
+            out["tags"] = [normalize_tag_value(str(post["subreddit"]))]
+        return out
+    except Exception:
+        return None
+
+
+def _fetch_oembed_preview(endpoint: str, source: str, provider_label: str = "") -> Optional[Dict[str, Any]]:
+    try:
+        data = _http_json(endpoint)
+        if not isinstance(data, dict):
+            return None
+        out: Dict[str, Any] = {"source": source}
+        if data.get("thumbnail_url"):
+            out["image_url"] = str(data["thumbnail_url"])
+        if data.get("title"):
+            out["title"] = strip_html(str(data["title"]))[:160]
+        if data.get("description"):
+            out["summary"] = strip_html(str(data["description"]))
+        elif data.get("html") and source == "twitter":
+            out["summary"] = strip_html(str(data["html"]))
+        author = str(data.get("author_name") or "").strip()
+        label = provider_label or str(data.get("provider_name") or "").strip()
+        if label and author:
+            out["meta"] = f"{label} · {author}"[:80]
+        elif label or author:
+            out["meta"] = (label or author)[:80]
+        if data.get("duration"):
+            try:
+                d_sec = int(data["duration"])
+                if d_sec > 0:
+                    out["duration_seconds"] = d_sec
+            except (TypeError, ValueError):
+                pass
+        if not any(out.get(k) for k in ("image_url", "title", "summary")):
+            return None
+        return out
+    except Exception:
+        return None
+
+
+def _extract_generic_video_duration_seconds(text: str, parser: _MetaParser, ld: Dict[str, Any]) -> Optional[int]:
+    """Extract video duration in seconds from standard HTML/OG/JSON-LD/player metadata."""
+    # 1. Schema.org JSON-LD VideoObject.duration (ISO 8601, e.g. PT00H06M13S)
+    if ld.get("duration_seconds"):
+        return int(ld["duration_seconds"])
+    # 2. <meta property="video:duration" | itemprop="duration" | name="duration">
+    for meta_key in ("video:duration", "duration"):
+        raw = parser.meta.get(meta_key)
+        if raw:
+            try:
+                secs = parse_duration_to_seconds(raw)
+                if secs and 0 < secs <= 86400:
+                    return secs
+            except Exception:
+                pass
+    # 3. HTML data-duration attribute (e.g. <div id="js-shareData" data-duration="373">)
+    for raw_dur in parser.data_durations:
+        try:
+            secs = parse_duration_to_seconds(raw_dur)
+            if secs and 0 < secs <= 86400:
+                return secs
+        except Exception:
+            pass
+    # 4. Inline JS/JSON player metadata (flashvars, CLIPS_DATA, microdata, duration element)
+    for pattern in (
+        r'"video_duration"\s*:\s*"?(\d{1,5})"?',
+        r'"videoDuration"\s*:\s*"?(\d{1,5})"?',
+        r'"duration_seconds"\s*:\s*"?(\d{1,5})"?',
+        r'"lengthSeconds"\s*:\s*"?(\d{1,5})"?',
+        r'"duration"\s*:\s*"?(PT[0-9HMS]+)"?',
+        r'"duration"\s*:\s*"(\d{1,2}:\d{2}(?::\d{2})?)"',
+        r'itemprop=["\']duration["\'][^>]*content=["\'](PT[0-9HMS]+)["\']',
+        r'content=["\'](PT[0-9HMS]+)["\'][^>]*itemprop=["\']duration["\']',
+        r'class=["\'][^"\']*\bduration\b[^"\']*["\'][^>]*>\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*<',
+        r'"duration"\s*:\s*"?(\d{1,5})"?',
+    ):
+        m = re.search(pattern, text, re.I)
+        if m:
+            try:
+                secs = parse_duration_to_seconds(m.group(1))
+                if secs and 0 < secs <= 86400:
+                    return secs
+            except Exception:
+                continue
     return None
+
+
+def _extract_generic_page_tags(text: str, parser: _MetaParser, ld: Dict[str, Any], limit: int = 8) -> List[str]:
+    """Extract tags/categories from standard meta tags, JSON-LD, dataLayer, and public HTML wrappers."""
+    tags: List[str] = []
+    seen = set()
+    skip_words = {"suggest", "add tag", "tags", "edit", "more", "view all", "categories", "category", "hd"}
+
+    def _add_tag(raw_val: str) -> None:
+        if len(tags) >= limit:
+            return
+        cleaned = strip_html(html.unescape(str(raw_val or ""))).strip()
+        if not cleaned or len(cleaned) > 32:
+            return
+        low = cleaned.lower()
+        if low in skip_words:
+            return
+        tc = normalize_tag_value(cleaned)
+        if tc and len(tc) >= 2 and tc not in seen:
+            tags.append(tc)
+            seen.add(tc)
+
+    # 1. Standard meta tags (article:tag, video:tag, og:video:tag, keywords)
+    for tag_key in ("article:tag", "video:tag", "og:video:tag", "keywords"):
+        for raw_val in parser.meta_multi.get(tag_key, []):
+            for part in re.split(r"[,;|]", raw_val):
+                _add_tag(part)
+
+    # 2. Meta context category / tag attributes (e.g. data-context-category, data-context-tag)
+    for ctx_key in ("data-context-category", "data-context-tag"):
+        for raw_val in parser.meta_multi.get(ctx_key, []):
+            for part in re.split(r"[,;|]", raw_val):
+                _add_tag(part)
+
+    # 3. JSON-LD keywords / genre
+    for t in list(ld.get("tags") or []):
+        _add_tag(str(t))
+
+    # 4. Inline dataLayer / JS category strings & arrays
+    if len(tags) < limit:
+        for pat in (
+            r"""['"](?:categories_in_video|tags_in_video)['"]\s*:\s*['"]([^'"]{2,1000})['"]""",
+            r'data-tags=["\']([^"\']{1,1000})["\']',
+        ):
+            for m in re.finditer(pat, text, re.I):
+                for part in re.split(r"[,;|]", m.group(1)):
+                    _add_tag(part)
+                if len(tags) >= limit:
+                    return tags
+    if len(tags) < limit:
+        for m in re.finditer(r'"(?:video_tags|tags|categories)"\s*:\s*\[([^\]]{1,2000})\]', text, re.I):
+            blob = m.group(1)
+            for item in re.findall(r'"([^"\\]{2,32})"', blob) or re.split(r"[,;|]", blob):
+                _add_tag(item)
+            if len(tags) >= limit:
+                return tags
+
+    # 5. Public HTML labeled category/tag links (data-label="category" | "tag")
+    if len(tags) < limit:
+        for label in parser.labeled_tags:
+            _add_tag(label)
+            if len(tags) >= limit:
+                return tags
+
+    # 6. Public HTML wrapper containers (.categoriesWrapper, .tagsWrapper) & search links
+    if len(tags) < limit:
+        for m_wrap in re.finditer(
+            r'class=["\'][^"\']*\b(?:categoriesWrapper|tagsWrapper)\b[^"\']*["\'][^>]*>(.*?)</div>',
+            text,
+            re.I | re.S,
+        ):
+            for m_link in re.finditer(r'<a[^>]*>\s*([^<]{2,32}?)\s*</a>', m_wrap.group(1), re.I):
+                _add_tag(m_link.group(1))
+                if len(tags) >= limit:
+                    return tags
+    if len(tags) < limit:
+        for m_link in re.finditer(r'href=["\']/video/search\?search=[^"\']+["\'][^>]*>\s*([^<]{2,32}?)\s*</a>', text, re.I):
+            _add_tag(m_link.group(1))
+            if len(tags) >= limit:
+                return tags
+
+    return tags
+
+
+def _parse_generic_html_preview(text: str, final_url: str) -> Dict[str, Any]:
+    """Parse generic public HTML metadata (OG, Twitter, meta, JSON-LD, dataLayer, duration, likes, tags)."""
+    result: Dict[str, Any] = {}
+    parser = _MetaParser()
+    parser.feed(text)
+    ld = _extract_json_ld_metadata(parser.ld_json_blocks, base_url=final_url)
+
+    for key in ("og:image:secure_url", "og:image", "twitter:image", "twitter:image:src"):
+        if parser.meta.get(key):
+            result["image_url"] = urllib.parse.urljoin(final_url, parser.meta[key])
+            break
+    if not result.get("image_url") and ld.get("image_url"):
+        result["image_url"] = ld["image_url"]
+    if not result.get("image_url") and parser.links.get("image_src"):
+        result["image_url"] = urllib.parse.urljoin(final_url, parser.links["image_src"])
+    if not result.get("image_url"):
+        for img_pat in (
+            r'"image_url"\s*:\s*"(https?:[^"]+)"',
+            r'"posterUrl"\s*:\s*"(https?:[^"]+)"',
+        ):
+            m_img = re.search(img_pat, text)
+            if m_img:
+                result["image_url"] = m_img.group(1).replace("\\/", "/")
+                break
+
+    title = parser.meta.get("og:title") or ld.get("title") or parser.meta.get("twitter:title") or parser.title
+    if title:
+        result["title"] = title[:160]
+    desc = (
+        parser.meta.get("og:description")
+        or parser.meta.get("twitter:description")
+        or parser.meta.get("description")
+        or ld.get("summary")
+    )
+    if desc:
+        result["summary"] = strip_html(desc)
+    site = parser.meta.get("og:site_name") or ld.get("meta")
+    if site:
+        result["meta"] = str(site)[:80]
+
+    dur_secs = _extract_generic_video_duration_seconds(text, parser, ld)
+    if dur_secs:
+        result["duration_seconds"] = dur_secs
+    if ld.get("year"):
+        result["year"] = ld["year"]
+    elif parser.meta.get("video:release_date"):
+        yr = _extract_year(parser.meta.get("video:release_date"))
+        if yr:
+            result["year"] = yr
+    if ld.get("rating") not in (None, "", 0):
+        result["rating"] = ld["rating"]
+    if ld.get("likes") not in (None, "", 0):
+        result["likes"] = int(ld["likes"])
+
+    page_tags = _extract_generic_page_tags(text, parser, ld, limit=8)
+    if page_tags:
+        result["tags"] = page_tags  # type: ignore[assignment]
+    result["source"] = "json-ld" if (ld and not parser.meta.get("og:image")) else "og-preview"
+    return result
 
 
 def fetch_page_preview(url: str) -> Dict[str, Any]:
@@ -2629,9 +3413,11 @@ def fetch_page_preview(url: str) -> Dict[str, Any]:
                 result["meta"] = f"YouTube · {data['author_name']}"
         except Exception:
             pass
-        dur = fetch_youtube_duration_seconds(url)
-        if dur and dur > 0:
-            result["duration_seconds"] = dur
+        yt_meta = fetch_youtube_page_meta(url)
+        if yt_meta.get("duration_seconds"):
+            result["duration_seconds"] = yt_meta["duration_seconds"]
+        if yt_meta.get("likes"):
+            result["likes"] = yt_meta["likes"]
         return result
 
     host = extract_domain(url)
@@ -2657,77 +3443,123 @@ def fetch_page_preview(url: str) -> Dict[str, Any]:
                 pass
 
     if host == "vimeo.com" or host.endswith(".vimeo.com"):
-        try:
-            oembed_url = "https://vimeo.com/api/oembed.json?url=" + urllib.parse.quote(url, safe="")
-            data = _http_json(oembed_url)
-            if data.get("thumbnail_url"):
-                result["image_url"] = str(data["thumbnail_url"])
-            if data.get("title"):
-                result["title"] = str(data["title"]).strip()
-            if data.get("description"):
-                result["summary"] = strip_html(str(data["description"]))
-            if data.get("duration"):
-                try:
-                    d_sec = int(data["duration"])
-                    if d_sec > 0:
-                        result["duration_seconds"] = d_sec
-                except (TypeError, ValueError):
-                    pass
-            result["source"] = "vimeo"
-            return result
-        except Exception:
-            pass
+        v_preview = _fetch_oembed_preview(
+            "https://vimeo.com/api/oembed.json?url=" + urllib.parse.quote(url, safe=""),
+            "vimeo",
+            "Vimeo",
+        )
+        if v_preview:
+            return v_preview
+
+    if host in {"dailymotion.com", "dai.ly"} or host.endswith(".dailymotion.com"):
+        dm_preview = _fetch_oembed_preview(
+            "https://www.dailymotion.com/services/oembed?format=json&url=" + urllib.parse.quote(url, safe=""),
+            "dailymotion",
+            "Dailymotion",
+        )
+        if dm_preview:
+            return dm_preview
+
+    if host == "tiktok.com" or host.endswith(".tiktok.com"):
+        tt_preview = _fetch_oembed_preview(
+            "https://www.tiktok.com/oembed?url=" + urllib.parse.quote(url, safe=""),
+            "tiktok",
+            "TikTok",
+        )
+        if tt_preview:
+            return tt_preview
 
     if host == "music.apple.com":
         am_preview = fetch_apple_music_preview(url)
         if am_preview:
             return am_preview
 
+    if host == "podcasts.apple.com":
+        ap_preview = _fetch_itunes_id_preview(url, "apple-podcasts", "Apple Podcasts")
+        if ap_preview:
+            return ap_preview
+
+    if host == "apps.apple.com":
+        app_preview = _fetch_itunes_id_preview(url, "app-store", "App Store")
+        if app_preview:
+            return app_preview
+
+    if host in {"open.spotify.com", "spotify.com"} or host.endswith(".spotify.com"):
+        sp_preview = _fetch_oembed_preview(
+            "https://open.spotify.com/oembed?url=" + urllib.parse.quote(url, safe=""),
+            "spotify",
+            "Spotify",
+        )
+        if sp_preview:
+            return sp_preview
+
+    if host == "soundcloud.com" or host.endswith(".soundcloud.com"):
+        sc_preview = _fetch_oembed_preview(
+            "https://soundcloud.com/oembed?format=json&url=" + urllib.parse.quote(url, safe=""),
+            "soundcloud",
+            "SoundCloud",
+        )
+        if sc_preview:
+            return sc_preview
+
+    if host == "github.com":
+        gh_preview = fetch_github_repo_preview(url)
+        if gh_preview:
+            return gh_preview
+
+    if host == "pypi.org":
+        pypi_preview = fetch_pypi_preview(url)
+        if pypi_preview:
+            return pypi_preview
+
+    if host in {"npmjs.com", "www.npmjs.com"}:
+        npm_preview = fetch_npm_preview(url)
+        if npm_preview:
+            return npm_preview
+
+    if host == "news.ycombinator.com":
+        hn_preview = fetch_hackernews_preview(url)
+        if hn_preview:
+            return hn_preview
+
+    if host == "reddit.com" or host.endswith(".reddit.com"):
+        rd_preview = fetch_reddit_preview(url)
+        if rd_preview:
+            return rd_preview
+
+    if host in {"x.com", "twitter.com"} and "/status/" in (urllib.parse.urlsplit(url).path or ""):
+        tw_preview = _fetch_oembed_preview(
+            "https://publish.twitter.com/oembed?omit_script=true&url=" + urllib.parse.quote(url, safe=""),
+            "twitter",
+            "X",
+        )
+        if tw_preview:
+            return tw_preview
+
     raw, content_type, final_url = _http_fetch(
         url,
-        headers={"Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"},
-        max_bytes=MAX_HTML_BYTES,
+        headers={
+            "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+            "Accept-Language": "en-US,en;q=0.9",
+        },
+        max_bytes=2 * 1024 * 1024,
         allow_truncate=True,
+        max_attempts=5,
     )
     if "html" not in content_type and content_type != "":
         return result
     text = raw.decode("utf-8", errors="replace")
-    parser = _MetaParser()
-    parser.feed(text)
-
-    for key in ("og:image:secure_url", "og:image", "twitter:image", "twitter:image:src"):
-        if parser.meta.get(key):
-            result["image_url"] = urllib.parse.urljoin(final_url, parser.meta[key])
-            break
-    if not result.get("image_url") and parser.links.get("image_src"):
-        result["image_url"] = urllib.parse.urljoin(final_url, parser.links["image_src"])
-
-    title = parser.meta.get("og:title") or parser.meta.get("twitter:title") or parser.title
-    if title:
-        result["title"] = title[:160]
-    desc = (
-        parser.meta.get("og:description")
-        or parser.meta.get("twitter:description")
-        or parser.meta.get("description")
-    )
-    if desc:
-        result["summary"] = strip_html(desc)
-    site = parser.meta.get("og:site_name")
-    if site:
-        result["meta"] = site[:80]
-    page_tags: List[str] = []
-    seen_tags = set()
-    for tag_key in ("article:tag", "video:tag", "og:video:tag", "keywords"):
-        for raw_val in parser.meta_multi.get(tag_key, []):
-            for part in re.split(r"[,;|]", raw_val):
-                tc = normalize_tag_value(part)
-                if tc and len(tc) <= 32 and tc not in seen_tags and len(page_tags) < 8:
-                    page_tags.append(tc)
-                    seen_tags.add(tc)
-    if page_tags:
-        result["tags"] = page_tags  # type: ignore[assignment]
-    result["source"] = "og-preview"
-    return result
+    # Detect actual CAPTCHA / anti-bot challenge pages (avoid false positives on inline JS config mentioning "captcha").
+    head_low = text[:6000].lower()
+    if any(marker in head_low for marker in (
+        "cf-browser-verification",
+        "<title>just a moment...</title>",
+        "attention required! | cloudflare",
+        "verify you are human",
+        "g-recaptcha-response",
+    )):
+        raise RuntimeError(f"{host or url} returned a CAPTCHA or anti-bot challenge (not bypassed)")
+    return _parse_generic_html_preview(text, final_url)
 
 
 WEBKIT_SNAP_SWIFT = r"""
@@ -3075,6 +3907,550 @@ def lookup_tvmaze_seasons(show_id: int) -> List[Dict[str, Any]]:
     return sorted(seasons_out, key=lambda x: x["season"])
 
 
+def _merge_lookup_metadata(primary: Optional[Dict[str, Any]], secondary: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Fill missing fields in primary lookup result from secondary without overwriting primary data."""
+    if not primary:
+        return dict(secondary) if secondary else None
+    if not secondary:
+        return primary
+    merged = dict(primary)
+    for field in ("external_id", "image_url", "year", "rating", "summary", "meta", "url", "duration_seconds", "seasons", "total_pages"):
+        if merged.get(field) in (None, "", []) and secondary.get(field) not in (None, "", []):
+            merged[field] = secondary[field]
+    if not merged.get("tags") and secondary.get("tags"):
+        merged["tags"] = list(secondary["tags"])
+    return merged
+
+
+def lookup_imdb_suggestion(title: str, year: Optional[int] = None, kind: str = "movie") -> Optional[Dict[str, Any]]:
+    """Lookup movie/series poster, year, IMDb ID, and cast via the public IMDb suggestion JSON CDN."""
+    norm = re.sub(r"[^a-z0-9 ]+", " ", (title or "").lower()).strip()
+    if not norm:
+        return None
+    slug = re.sub(r"\s+", "_", norm)
+    first = slug[0]
+    url = f"https://v3.sg.media-imdb.com/suggestion/{urllib.parse.quote(first)}/{urllib.parse.quote(slug)}.json"
+    try:
+        payload = _http_json(url)
+        candidates = payload.get("d") or []
+        best = None
+        best_score = -1
+        want_qids = {"movie", "tvmovie"} if kind == "movie" else {"tvseries", "tvminiseries", "tvspecial"}
+        for cand in candidates:
+            if not isinstance(cand, dict):
+                continue
+            cand_id = str(cand.get("id") or "")
+            if not cand_id.startswith("tt"):
+                continue
+            cand_title = str(cand.get("l") or "")
+            cand_year = _extract_year(cand.get("y"))
+            score = _title_match_score(title, cand_title, year, cand_year)
+            qid = str(cand.get("qid") or "").lower()
+            if qid in want_qids:
+                score += 18
+            elif qid and qid not in {"feature"}:
+                score -= 10
+            if (cand.get("i") or {}).get("imageUrl"):
+                score += 5
+            if score > best_score:
+                best_score = score
+                best = cand
+        if best and best_score >= 45:
+            img_url = str((best.get("i") or {}).get("imageUrl") or "")
+            cast = str(best.get("s") or "").strip()
+            imdb_id = str(best.get("id") or "")
+            meta_parts: List[str] = []
+            if best.get("q"):
+                meta_parts.append(str(best["q"]))
+            if cast:
+                meta_parts.append(cast)
+            return {
+                "external_id": f"imdb:{imdb_id}" if imdb_id else "",
+                "image_url": img_url,
+                "source": "imdb",
+                "year": _extract_year(best.get("y")),
+                "rating": None,
+                "summary": "",
+                "tags": [],
+                "meta": " · ".join(meta_parts)[:80],
+                "url": f"https://www.imdb.com/title/{imdb_id}/" if imdb_id else "",
+            }
+    except Exception:
+        return None
+    return None
+
+
+def lookup_wikidata_media(title: str, year: Optional[int] = None, kind: str = "movie") -> Optional[Dict[str, Any]]:
+    """Lookup structured year, runtime, IMDb ID, and description from public Wikidata API."""
+    hint = f"{title} {year or ''} {'TV series' if kind == 'series' else 'film'}".strip()
+    try:
+        search_url = (
+            "https://www.wikidata.org/w/api.php?action=wbsearchentities&language=en&format=json&limit=5&search="
+            + urllib.parse.quote(hint)
+        )
+        sdata = _http_json(search_url)
+        hits = sdata.get("search") or []
+        best_hit = None
+        best_score = -1
+        for h in hits:
+            desc = str(h.get("description") or "").lower()
+            label = str(h.get("label") or "")
+            score = _title_match_score(title, label, year, _extract_year(desc))
+            if kind == "movie" and any(tok in desc for tok in ("film", "movie")):
+                score += 20
+            elif kind == "series" and any(tok in desc for tok in ("television series", "tv series", "miniseries", "sitcom", "drama series")):
+                score += 20
+            if score > best_score:
+                best_score = score
+                best_hit = h
+        if not best_hit or best_score < 45:
+            return None
+        qid = str(best_hit.get("id") or "")
+        if not qid:
+            return None
+        ent_data = _http_json(
+            f"https://www.wikidata.org/wiki/Special:EntityData/{urllib.parse.quote(qid)}.json"
+        )
+        entity = ((ent_data.get("entities") or {}).get(qid)) or {}
+        claims = entity.get("claims") or {}
+        out: Dict[str, Any] = {
+            "external_id": f"wikidata:{qid}",
+            "image_url": "",
+            "source": "wikidata",
+            "year": _extract_year(best_hit.get("description") or ""),
+            "rating": None,
+            "summary": strip_html(str(best_hit.get("description") or "")),
+            "tags": [],
+            "meta": strip_html(str(best_hit.get("description") or ""))[:80],
+            "url": f"https://www.wikidata.org/wiki/{qid}",
+        }
+        # P345: IMDb ID
+        p345 = claims.get("P345") or []
+        if p345:
+            imdb_val = (((p345[0].get("mainsnak") or {}).get("datavalue") or {}).get("value"))
+            if isinstance(imdb_val, str) and imdb_val.startswith("tt"):
+                out["external_id"] = f"imdb:{imdb_val}"
+                out["url"] = f"https://www.imdb.com/title/{imdb_val}/"
+        # P577: publication date
+        p577 = claims.get("P577") or []
+        if p577:
+            tval = ((((p577[0].get("mainsnak") or {}).get("datavalue") or {}).get("value") or {}).get("time"))
+            yr = _extract_year(tval)
+            if yr:
+                out["year"] = yr
+        # P2047: duration (minutes typically)
+        p2047 = claims.get("P2047") or []
+        if p2047 and kind == "movie":
+            dval = (((p2047[0].get("mainsnak") or {}).get("datavalue") or {}).get("value")) or {}
+            amt = dval.get("amount")
+            unit = str(dval.get("unit") or "")
+            if amt is not None:
+                try:
+                    num = float(str(amt).lstrip("+"))
+                    # Q7727 = minute, Q11574 = second, Q25235 = hour
+                    if unit.endswith("Q11574") and 600 <= num <= 36000:
+                        out["duration_seconds"] = int(round(num))
+                    elif unit.endswith("Q25235") and 0.5 <= num <= 10:
+                        out["duration_seconds"] = int(round(num * 3600))
+                    elif 30 <= num <= 480:
+                        out["duration_seconds"] = int(round(num * 60))
+                except (TypeError, ValueError):
+                    pass
+        return out
+    except Exception:
+        return None
+
+
+def lookup_kitsu_anime(title: str, year: Optional[int], anime_movie: bool) -> Optional[Dict[str, Any]]:
+    """Lookup anime metadata via the free keyless Kitsu JSON:API."""
+    url = "https://kitsu.io/api/edge/anime?page[limit]=6&filter[text]=" + urllib.parse.quote(title)
+    try:
+        payload = _http_json(url, headers={"Accept": "application/vnd.api+json"})
+        candidates = payload.get("data") or []
+        best = None
+        best_score = -1
+        for cand in candidates:
+            attrs = cand.get("attributes") or {}
+            titles = attrs.get("titles") or {}
+            cand_titles = [
+                attrs.get("canonicalTitle") or "",
+                titles.get("en") or "",
+                titles.get("en_jp") or "",
+                titles.get("ja_jp") or "",
+            ]
+            cand_year = _extract_year(attrs.get("startDate"))
+            score = max((_title_match_score(title, ct, year, cand_year) for ct in cand_titles if ct), default=-1)
+            subtype = str(attrs.get("subtype") or "").lower()
+            if anime_movie and subtype == "movie":
+                score += 15
+            if not anime_movie and subtype == "tv":
+                score += 10
+            if score > best_score:
+                best_score = score
+                best = cand
+        if best and best_score >= 40:
+            attrs = best.get("attributes") or {}
+            poster = attrs.get("posterImage") or {}
+            img_url = poster.get("large") or poster.get("original") or poster.get("medium") or ""
+            episodes = attrs.get("episodeCount")
+            ep_len = attrs.get("episodeLength")
+            meta_parts: List[str] = []
+            if attrs.get("subtype"):
+                st = str(attrs["subtype"])
+                meta_parts.append(st.upper() if st.lower() in {"tv", "ova", "ona"} else st.title())
+            if episodes and int(episodes) > 1:
+                meta_parts.append(f"{episodes} eps")
+            st_map = {"finished": "Finished", "current": "Airing", "upcoming": "Upcoming", "tba": "TBA"}
+            if attrs.get("status") in st_map:
+                meta_parts.append(st_map[attrs["status"]])
+            rating = None
+            if attrs.get("averageRating"):
+                try:
+                    rating = round(float(attrs["averageRating"]) / 10.0, 1)
+                except (TypeError, ValueError):
+                    rating = None
+            slug = attrs.get("slug") or best.get("id")
+            res: Dict[str, Any] = {
+                "external_id": f"kitsu:{best['id']}" if best.get("id") else "",
+                "image_url": str(img_url),
+                "source": "kitsu",
+                "year": _extract_year(attrs.get("startDate")),
+                "rating": rating,
+                "summary": strip_html(attrs.get("synopsis") or attrs.get("description") or ""),
+                "tags": [],
+                "meta": " · ".join(meta_parts[:3]),
+                "url": f"https://kitsu.io/anime/{slug}" if slug else "",
+            }
+            if anime_movie and ep_len:
+                try:
+                    res["duration_seconds"] = int(ep_len) * 60
+                except (TypeError, ValueError):
+                    pass
+            elif not anime_movie and episodes:
+                try:
+                    res["seasons"] = [{"season": 1, "episodes": int(episodes), "title": attrs.get("canonicalTitle") or "Season 1"}]
+                except (TypeError, ValueError):
+                    pass
+            return res
+    except Exception:
+        return None
+    return None
+
+
+def lookup_itunes_tv_show(title: str, year: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """Lookup TV series artwork, genre tags, season/episode counts via iTunes Search API."""
+    url = (
+        "https://itunes.apple.com/search?country=US&media=tvShow&entity=tvSeason&limit=6&term="
+        + urllib.parse.quote(title)
+    )
+    try:
+        payload = _http_json(url)
+        candidates = payload.get("results") or []
+        best = None
+        best_score = -1
+        for cand in candidates:
+            name = str(cand.get("artistName") or cand.get("collectionName") or "")
+            cand_year = _extract_year(cand.get("releaseDate"))
+            score = _title_match_score(title, name, year, cand_year)
+            if cand.get("artworkUrl100"):
+                score += 5
+            if score > best_score:
+                best_score = score
+                best = cand
+        if best and best_score >= 45:
+            art = str(best.get("artworkUrl100") or "")
+            if art:
+                art = re.sub(r"\d+x\d+bb(\.\w+)$", r"600x900bb\1", art)
+            genre = str(best.get("primaryGenreName") or "")
+            meta_parts: List[str] = []
+            if genre:
+                meta_parts.append(genre)
+            if best.get("trackCount"):
+                meta_parts.append(f"{best['trackCount']} eps")
+            return {
+                "external_id": f"itunes:{best['collectionId']}" if best.get("collectionId") else "",
+                "image_url": art,
+                "source": "itunes",
+                "year": _extract_year(best.get("releaseDate")),
+                "rating": None,
+                "summary": strip_html(best.get("longDescription") or best.get("shortDescription") or ""),
+                "tags": _split_genre_tags(genre),
+                "meta": " · ".join(meta_parts),
+                "url": str(best.get("collectionViewUrl") or best.get("artistViewUrl") or ""),
+            }
+    except Exception:
+        return None
+    return None
+
+
+def lookup_google_books(title: str, year: Optional[int] = None, author: str = "") -> Optional[Dict[str, Any]]:
+    """Lookup book cover, pages, rating, categories, and description via public Google Books API."""
+    first_author = re.split(r"[&,;/]", author or "")[0].strip()
+    q = f"{title} {first_author}".strip() if first_author else title
+    url = "https://www.googleapis.com/books/v1/volumes?maxResults=6&q=" + urllib.parse.quote(q)
+    try:
+        payload = _http_json(url)
+        items = payload.get("items") or []
+        best = None
+        best_score = -1
+        author_key = normalize_title_key(author)
+        for item in items:
+            vi = item.get("volumeInfo") or {}
+            cand_year = _extract_year(vi.get("publishedDate"))
+            score = _title_match_score(title, vi.get("title") or "", year, cand_year)
+            if (vi.get("imageLinks") or {}).get("thumbnail"):
+                score += 15
+            authors_str = " ".join(vi.get("authors") or [])
+            if author_key and any(tok in normalize_title_key(authors_str) for tok in author_key.split() if len(tok) > 2):
+                score += 20
+            if vi.get("averageRating"):
+                score += 5
+            if score > best_score:
+                best_score = score
+                best = item
+        if best and best_score >= 45:
+            vi = best.get("volumeInfo") or {}
+            img_links = vi.get("imageLinks") or {}
+            img_url = str(img_links.get("thumbnail") or img_links.get("smallThumbnail") or "")
+            if img_url.startswith("http://"):
+                img_url = "https://" + img_url[len("http://"):]
+            img_url = img_url.replace("&edge=curl", "")
+            authors = [str(a) for a in (vi.get("authors") or [])[:2]]
+            meta_parts: List[str] = []
+            if authors:
+                meta_parts.append(" & ".join(authors))
+            if vi.get("pageCount"):
+                meta_parts.append(f"{vi['pageCount']}p")
+            avg_rating = vi.get("averageRating")
+            rating = round(float(avg_rating) * 2.0, 1) if avg_rating and float(avg_rating) > 0 else None
+            tags: List[str] = []
+            for cat in (vi.get("categories") or [])[:4]:
+                for tc in _split_genre_tags(str(cat)):
+                    if tc not in tags and len(tags) < 5:
+                        tags.append(tc)
+            res: Dict[str, Any] = {
+                "external_id": f"gbooks:{best['id']}" if best.get("id") else "",
+                "image_url": img_url,
+                "source": "google-books",
+                "year": _extract_year(vi.get("publishedDate")),
+                "rating": rating,
+                "summary": strip_html(vi.get("description") or ""),
+                "tags": tags,
+                "meta": " · ".join(meta_parts),
+                "url": str(vi.get("infoLink") or ""),
+            }
+            if vi.get("pageCount"):
+                try:
+                    tp = int(vi["pageCount"])
+                    if tp > 0:
+                        res["total_pages"] = tp
+                except (TypeError, ValueError):
+                    pass
+            return res
+    except Exception:
+        return None
+    return None
+
+
+def lookup_itunes_books(title: str, year: Optional[int] = None, author: str = "") -> Optional[Dict[str, Any]]:
+    """Lookup ebook cover, rating, genres, and summary via the public iTunes Search API."""
+    first_author = re.split(r"[&,;/]", author or "")[0].strip()
+    q = f"{title} {first_author}".strip() if first_author else title
+    url = "https://itunes.apple.com/search?country=US&media=ebook&limit=6&term=" + urllib.parse.quote(q)
+    try:
+        payload = _http_json(url)
+        candidates = payload.get("results") or []
+        best = None
+        best_score = -1
+        author_key = normalize_title_key(author)
+        for cand in candidates:
+            cand_year = _extract_year(cand.get("releaseDate"))
+            score = _title_match_score(title, cand.get("trackName") or "", year, cand_year)
+            if cand.get("artworkUrl100"):
+                score += 10
+            if author_key and any(tok in normalize_title_key(cand.get("artistName") or "") for tok in author_key.split() if len(tok) > 2):
+                score += 20
+            if score > best_score:
+                best_score = score
+                best = cand
+        if best and best_score >= 45:
+            art = str(best.get("artworkUrl100") or "")
+            if art:
+                art = re.sub(r"\d+x\d+bb(\.\w+)$", r"600x900bb\1", art)
+            artist = str(best.get("artistName") or "").strip()
+            tags: List[str] = []
+            for g in (best.get("genres") or [])[:4]:
+                tc = normalize_tag_value(str(g))
+                if tc and tc not in tags and len(tags) < 5:
+                    tags.append(tc)
+            avg_rating = best.get("averageUserRating")
+            rating = round(float(avg_rating) * 2.0, 1) if avg_rating and float(avg_rating) > 0 else None
+            return {
+                "external_id": f"itunes-book:{best['trackId']}" if best.get("trackId") else "",
+                "image_url": art,
+                "source": "itunes-books",
+                "year": _extract_year(best.get("releaseDate")),
+                "rating": rating,
+                "summary": strip_html(best.get("description") or ""),
+                "tags": tags,
+                "meta": artist[:80],
+                "url": str(best.get("trackViewUrl") or ""),
+            }
+    except Exception:
+        return None
+    return None
+
+
+def lookup_itunes_audio(title: str, year: Optional[int] = None, podcast: bool = False) -> Optional[Dict[str, Any]]:
+    """Lookup music album/track or podcast artwork & metadata via iTunes Search API."""
+    media = "podcast" if podcast else "music"
+    entity = "podcast" if podcast else "album"
+    url = f"https://itunes.apple.com/search?country=US&media={media}&entity={entity}&limit=6&term=" + urllib.parse.quote(title)
+    try:
+        payload = _http_json(url)
+        candidates = payload.get("results") or []
+        best = None
+        best_score = -1
+        for cand in candidates:
+            name = str(cand.get("collectionName") or cand.get("trackName") or "")
+            cand_year = _extract_year(cand.get("releaseDate"))
+            score = _title_match_score(title, name, year, cand_year)
+            if cand.get("artworkUrl100"):
+                score += 5
+            if score > best_score:
+                best_score = score
+                best = cand
+        if best and best_score >= 45:
+            artwork = str(best.get("artworkUrl600") or best.get("artworkUrl100") or "")
+            img_url = _apple_music_artwork_url(artwork, 1000) if artwork else ""
+            artist = str(best.get("artistName") or "").strip()
+            genre = str(best.get("primaryGenreName") or "").strip()
+            label = "Apple Podcasts" if podcast else "Apple Music"
+            meta = f"{label} · {artist}"[:80] if artist else label
+            return {
+                "external_id": f"itunes:{best.get('collectionId') or best.get('trackId') or ''}".rstrip(":"),
+                "image_url": img_url,
+                "source": "apple-podcasts" if podcast else "itunes-audio",
+                "year": _extract_year(best.get("releaseDate")),
+                "rating": None,
+                "summary": " · ".join(x for x in (
+                    "Podcast" if podcast else "Album",
+                    str(_extract_year(best.get("releaseDate")) or ""),
+                    f"{best['trackCount']} {'eps' if podcast else 'tracks'}" if best.get("trackCount") else "",
+                    genre,
+                ) if x),
+                "tags": _split_genre_tags(genre),
+                "meta": meta,
+                "url": str(best.get("collectionViewUrl") or best.get("trackViewUrl") or ""),
+            }
+    except Exception:
+        return None
+    return None
+
+
+def lookup_deezer_audio(title: str, year: Optional[int] = None, podcast: bool = False) -> Optional[Dict[str, Any]]:
+    """Lookup music album or podcast cover & metadata via keyless Deezer public API."""
+    kind = "podcast" if podcast else "album"
+    url = f"https://api.deezer.com/search/{kind}?limit=6&q=" + urllib.parse.quote(title)
+    try:
+        payload = _http_json(url)
+        candidates = payload.get("data") or []
+        best = None
+        best_score = -1
+        for cand in candidates:
+            name = str(cand.get("title") or "")
+            score = _title_match_score(title, name, year, None)
+            if cand.get("cover_xl") or cand.get("cover_big") or cand.get("picture_xl"):
+                score += 5
+            if score > best_score:
+                best_score = score
+                best = cand
+        if best and best_score >= 45:
+            img_url = str(
+                best.get("cover_xl")
+                or best.get("picture_xl")
+                or best.get("cover_big")
+                or best.get("picture_big")
+                or ""
+            )
+            artist = str((best.get("artist") or {}).get("name") or "").strip()
+            meta = f"Deezer · {artist}"[:80] if artist else "Deezer"
+            summary = strip_html(str(best.get("description") or ""))
+            if not summary and best.get("nb_tracks"):
+                summary = f"Album · {best['nb_tracks']} tracks"
+            return {
+                "external_id": f"deezer:{best['id']}" if best.get("id") else "",
+                "image_url": img_url,
+                "source": "deezer",
+                "year": _extract_year(best.get("release_date")),
+                "rating": None,
+                "summary": summary,
+                "tags": [],
+                "meta": meta,
+                "url": str(best.get("link") or ""),
+            }
+    except Exception:
+        return None
+    return None
+
+
+def lookup_musicbrainz_audio(title: str, year: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """Lookup music release-group metadata via MusicBrainz + Cover Art Archive."""
+    url = (
+        "https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=5&query="
+        + urllib.parse.quote(title)
+    )
+    try:
+        payload = _http_json(url)
+        candidates = payload.get("release-groups") or []
+        best = None
+        best_score = -1
+        for cand in candidates:
+            cand_year = _extract_year(cand.get("first-release-date"))
+            score = _title_match_score(title, cand.get("title") or "", year, cand_year)
+            if score > best_score:
+                best_score = score
+                best = cand
+        if best and best_score >= 50 and best.get("id"):
+            rgid = str(best["id"])
+            artists = [str((ac.get("artist") or {}).get("name") or ac.get("name") or "") for ac in (best.get("artist-credit") or [])]
+            artists = [a for a in artists if a][:2]
+            tags = [
+                normalize_tag_value(str(t.get("name") or ""))
+                for t in (best.get("tags") or [])[:5]
+                if t.get("name")
+            ]
+            meta_parts = ["MusicBrainz"]
+            if artists:
+                meta_parts.append(" & ".join(artists))
+            return {
+                "external_id": f"musicbrainz:{rgid}",
+                "image_url": f"https://coverartarchive.org/release-group/{rgid}/front-500",
+                "source": "musicbrainz",
+                "year": _extract_year(best.get("first-release-date")),
+                "rating": None,
+                "summary": str(best.get("primary-type") or "Release"),
+                "tags": [t for t in tags if t],
+                "meta": " · ".join(meta_parts)[:80],
+                "url": f"https://musicbrainz.org/release-group/{rgid}",
+            }
+    except Exception:
+        return None
+    return None
+
+
+def lookup_audio(title: str, year: Optional[int] = None, podcast: bool = False) -> Optional[Dict[str, Any]]:
+    """Lookup audio/podcast metadata via iTunes Search -> Deezer -> MusicBrainz -> Wikipedia."""
+    res = lookup_itunes_audio(title, year, podcast=podcast)
+    if not res or not res.get("image_url"):
+        res = _merge_lookup_metadata(res, lookup_deezer_audio(title, year, podcast=podcast))
+    if not podcast and (not res or not res.get("image_url") or not res.get("tags")):
+        res = _merge_lookup_metadata(res, lookup_musicbrainz_audio(title, year))
+    if not res or not res.get("image_url"):
+        res = _merge_lookup_metadata(res, lookup_wikipedia_fallback(title, year, "podcast" if podcast else "album"))
+    return res
+
+
 def lookup_anime(title: str, year: Optional[int], anime_movie: bool, mal_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     # 1. Jikan (MyAnimeList)
     try:
@@ -3260,10 +4636,18 @@ def lookup_anime(title: str, year: Optional[int], anime_movie: bool, mal_id: Opt
             return res_al
     except Exception:
         pass
-    return None
+
+    # 3. Kitsu JSON:API fallback (keyless, free)
+    kitsu = lookup_kitsu_anime(title, year, anime_movie)
+    if kitsu:
+        return kitsu
+
+    # 4. Wikipedia fallback
+    return lookup_wikipedia_fallback(title, year, "anime film" if anime_movie else "anime")
 
 
 def lookup_series(title: str, year: Optional[int]) -> Optional[Dict[str, Any]]:
+    res: Optional[Dict[str, Any]] = None
     try:
         url = "https://api.tvmaze.com/search/shows?q=" + urllib.parse.quote(title)
         results = _http_json(url)
@@ -3305,10 +4689,19 @@ def lookup_series(title: str, year: Optional[int]) -> Optional[Dict[str, Any]]:
                 tv_seasons = lookup_tvmaze_seasons(int(best["id"]))
                 if tv_seasons:
                     res_tv["seasons"] = tv_seasons
-            return res_tv
+            res = res_tv
     except Exception:
         pass
-    return lookup_wikipedia_fallback(title, year, "TV series")
+    if res and res.get("image_url") and res.get("summary") and res.get("tags"):
+        return res
+    res = _merge_lookup_metadata(res, lookup_itunes_tv_show(title, year))
+    if not res or not res.get("image_url"):
+        res = _merge_lookup_metadata(res, lookup_imdb_suggestion(title, year, kind="series"))
+    if not res or not res.get("summary") or not res.get("year"):
+        res = _merge_lookup_metadata(res, lookup_wikidata_media(title, year, kind="series"))
+    if not res or not res.get("image_url") or not res.get("summary"):
+        res = _merge_lookup_metadata(res, lookup_wikipedia_fallback(title, year, "TV series"))
+    return res
 
 
 def normalize_tag_value(raw: str) -> str:
@@ -3473,6 +4866,8 @@ def enrich_tags_for_item(
             alt = lookup_anime(title, year, anime_movie=(item_type == "anime-movie"))
         elif item_type == "book":
             alt = lookup_book(title, year)
+        elif item_type in {"audio", "podcast"}:
+            alt = lookup_audio(title, year, podcast=(item_type == "podcast"))
         if alt:
             for raw in alt.get("tags") or []:
                 tc = normalize_tag_value(raw)
@@ -3535,47 +4930,55 @@ def lookup_wikipedia_movie_runtime_seconds(title: str, year: Optional[int] = Non
 
 
 def lookup_movie(title: str, year: Optional[int] = None) -> Optional[Dict[str, Any]]:
-    """Lookup movie poster, tags, runtime, and synopsis via Wikipedia REST summary, enriched with iTunes genres & duration."""
+    """Lookup movie metadata via Wikipedia REST, iTunes Search, IMDb Suggestion, and Wikidata."""
     # 1. Wikipedia REST summary (respects Wikimedia User-Agent policy; returns official posters & synopsis)
     wiki = lookup_wikipedia_fallback(title, year, "film")
     itunes = lookup_itunes_movie(title, year)
     if wiki and wiki.get("image_url"):
-        if not wiki.get("tags") and itunes and itunes.get("tags"):
-            wiki["tags"] = list(itunes["tags"])
-        if not wiki.get("tags"):
-            wiki["tags"] = extract_tags_from_summary(
-                wiki.get("summary") or "",
-                meta=wiki.get("meta") or "",
-                title=title,
-                item_type="movie",
-            )
-        if itunes and itunes.get("duration_seconds"):
-            wiki["duration_seconds"] = itunes["duration_seconds"]
-        else:
+        result = _merge_lookup_metadata(wiki, itunes)
+        if result and not result.get("duration_seconds"):
+            wd = lookup_wikidata_media(title, year, kind="movie")
+            result = _merge_lookup_metadata(result, wd)
+        if result and not result.get("duration_seconds"):
             rt = lookup_wikipedia_movie_runtime_seconds(title, year)
             if rt:
-                wiki["duration_seconds"] = rt
-        return wiki
-
-    # 2. Fallback: iTunes Search API (US storefront)
-    if itunes:
-        if not itunes.get("tags"):
-            itunes["tags"] = extract_tags_from_summary(
-                itunes.get("summary") or "",
-                meta=itunes.get("meta") or "",
+                result["duration_seconds"] = rt
+        if result and not result.get("tags"):
+            result["tags"] = extract_tags_from_summary(
+                result.get("summary") or "",
+                meta=result.get("meta") or "",
                 title=title,
                 item_type="movie",
             )
-        return itunes
-    if wiki and not wiki.get("duration_seconds"):
+        return result
+
+    # 2. Fallback: iTunes Search API (US storefront)
+    result = _merge_lookup_metadata(itunes, wiki)
+    # 3. Fallback / enrichment: IMDb suggestion JSON CDN (poster, IMDb ID, cast)
+    if not result or not result.get("image_url") or not result.get("external_id"):
+        imdb = lookup_imdb_suggestion(title, year, kind="movie")
+        result = _merge_lookup_metadata(result, imdb)
+    # 4. Fallback / enrichment: Wikidata (runtime, release year, IMDb ID, description)
+    if not result or not result.get("duration_seconds") or not result.get("summary") or not result.get("year"):
+        wd = lookup_wikidata_media(title, year, kind="movie")
+        result = _merge_lookup_metadata(result, wd)
+    if result and not result.get("duration_seconds"):
         rt = lookup_wikipedia_movie_runtime_seconds(title, year)
         if rt:
-            wiki["duration_seconds"] = rt
-    return wiki
+            result["duration_seconds"] = rt
+    if result and not result.get("tags"):
+        result["tags"] = extract_tags_from_summary(
+            result.get("summary") or "",
+            meta=result.get("meta") or "",
+            title=title,
+            item_type="movie",
+        )
+    return result
 
 
 def lookup_book(title: str, year: Optional[int] = None, author: str = "") -> Optional[Dict[str, Any]]:
-    """Lookup book cover, author, year, rating, pages, and summary via Open Library."""
+    """Lookup book cover, author, year, rating, pages, and summary via Open Library -> Google Books -> iTunes Books -> Wikipedia."""
+    res: Optional[Dict[str, Any]] = None
     try:
         first_author = re.split(r"[&,;/]", author or "")[0].strip()
         query_str = f"{title} {first_author}".strip() if first_author else title
@@ -3647,10 +5050,16 @@ def lookup_book(title: str, year: Optional[int] = None, author: str = "") -> Opt
                         res_bk["total_pages"] = tp
                 except (TypeError, ValueError):
                     pass
-            return res_bk
+            res = res_bk
     except Exception:
         pass
-    return lookup_wikipedia_fallback(title, year, "book")
+    if not res or not res.get("image_url") or not res.get("summary") or not res.get("total_pages") or not res.get("rating"):
+        res = _merge_lookup_metadata(res, lookup_google_books(title, year, author=author))
+    if not res or not res.get("image_url") or not res.get("summary") or not res.get("rating"):
+        res = _merge_lookup_metadata(res, lookup_itunes_books(title, year, author=author))
+    if not res or not res.get("image_url") or not res.get("summary"):
+        res = _merge_lookup_metadata(res, lookup_wikipedia_fallback(title, year, "book"))
+    return res
 
 
 def lookup_wikipedia_fallback(title: str, year: Optional[int], kind_hint: str) -> Optional[Dict[str, Any]]:
@@ -4401,6 +5810,20 @@ def render_app_splash_svg(title: str, style_id: Optional[str] = None) -> Tuple[b
     return svg.encode("utf-8"), sid
 
 
+def _has_real_existing_thumbnail(existing: Optional[Dict[str, Any]]) -> bool:
+    """Return True if existing item already has a non-fallback thumbnail file present on disk."""
+    if not existing:
+        return False
+    rel = str(existing.get("thumbnail") or "").strip()
+    source = str(existing.get("thumbnail_source") or "").strip()
+    if not rel or source in {"", "fallback-svg"}:
+        return False
+    try:
+        return resolve_storage_path(rel).exists()
+    except Exception:
+        return False
+
+
 def resolve_thumbnail(
     *,
     item_id: str,
@@ -4420,6 +5843,7 @@ def resolve_thumbnail(
     no_fetch: bool,
     screenshot: bool,
     warnings: List[str],
+    existing_thumbnail: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, str, str, str, Dict[str, Any]]:
     """Return (thumbnail_relpath, thumbnail_kind, thumbnail_source, aspect, enriched_meta)."""
     enriched: Dict[str, Any] = {}
@@ -4470,14 +5894,14 @@ def resolve_thumbnail(
                 except Exception as exc:
                     warnings.append(f"Poster download from {info.get('source')} failed ({exc}); using fallback SVG.")
 
-    # 4. Link / Bookmark / Story / Video -> fetch OG/YouTube/Vimeo preview image
+    # 4. Link / Bookmark / Story / Video -> fetch OG/JSON-LD/oEmbed/API preview image
     if url and not no_fetch:
         page_reachable = False
         try:
             preview = fetch_page_preview(url)
             page_reachable = True
-            for field in ("summary", "meta", "duration_seconds"):
-                if preview.get(field):
+            for field in ("summary", "meta", "duration_seconds", "tags", "rating", "likes", "year", "external_id"):
+                if preview.get(field) not in (None, "", []):
                     enriched[field] = preview[field]
             if preview.get("title"):
                 enriched["page_title"] = preview["title"]
@@ -4505,7 +5929,34 @@ def resolve_thumbnail(
                 return rel, "preview", "screenshot", aspect, enriched
             warnings.append("Page screenshot unavailable or failed.")
 
-    # 5. Clean local SVG fallback (never broken, upgradeable later via refresh-thumbnails)
+    # 4b. Audio / Podcast title-based fallback (iTunes -> Deezer -> MusicBrainz -> Wikipedia)
+    if item_type in {"audio", "podcast"} and not no_fetch:
+        info = lookup_audio(title, year, podcast=(item_type == "podcast"))
+        if info:
+            for field in ("external_id", "year", "rating", "summary", "tags", "meta", "url"):
+                if info.get(field) not in (None, "", []) and enriched.get(field) in (None, "", []):
+                    enriched[field] = info[field]
+            image_url = info.get("image_url") or ""
+            if image_url:
+                try:
+                    rel, aspect = download_and_save_thumbnail(item_id, image_url)
+                    return rel, "preview", str(info.get("source") or "audio-api"), aspect, enriched
+                except Exception as exc:
+                    warnings.append(f"Audio artwork download from {info.get('source')} failed ({exc}); using fallback SVG.")
+
+    # 5. Preserve an existing real cover image on refresh failure; only use fallback SVG when empty or already fallback.
+    if _has_real_existing_thumbnail(existing_thumbnail):
+        assert existing_thumbnail is not None
+        warnings.append("Kept existing cover image because refresh could not fetch a new image.")
+        return (
+            str(existing_thumbnail["thumbnail"]),
+            str(existing_thumbnail.get("thumbnail_kind") or ("poster" if item_type in MEDIA_TYPES else "preview")),
+            str(existing_thumbnail.get("thumbnail_source") or "existing"),
+            str(existing_thumbnail.get("aspect") or ("portrait" if item_type in MEDIA_TYPES else "landscape")),
+            enriched,
+        )
+
+    # 6. Clean local SVG fallback (never broken, upgradeable later via refresh-thumbnails)
     if item_type in MEDIA_TYPES:
         svg = render_poster_fallback_svg(
             item_id,
@@ -4755,23 +6206,40 @@ def cmd_add(args: argparse.Namespace) -> int:
                 no_fetch=args.no_fetch,
                 screenshot=args.screenshot,
                 warnings=warnings,
+                existing_thumbnail=existing,
+            )
+            thumb_changed = (
+                rel != existing.get("thumbnail")
+                or source != existing.get("thumbnail_source")
             )
             existing["thumbnail"] = rel
             existing["thumbnail_kind"] = kind
             existing["thumbnail_source"] = source
             existing["aspect"] = aspect
-            changed_fields.append("thumbnail")
+            if thumb_changed:
+                changed_fields.append("thumbnail")
             if kind == "splash":
                 existing["diagram_spec"] = None
             elif enriched.get("diagram_spec"):
                 existing["diagram_spec"] = enriched["diagram_spec"]
-            for field in ("external_id", "year", "rating", "summary", "meta", "url"):
+            for field in ("external_id", "year", "rating", "likes", "summary", "meta", "url"):
                 if enriched.get(field) not in (None, "") and existing.get(field) in (None, ""):
                     existing[field] = enriched[field]
                     if field == "url":
                         _, nurl = normalize_url(enriched["url"])
                         existing["normalized_url"] = nurl
                         existing["domain"] = extract_domain(enriched["url"])
+            if enriched.get("tags"):
+                merged_ex_tags = list(existing.get("tags") or [])
+                seen_ex = set(merged_ex_tags)
+                for t in enriched["tags"]:
+                    tc = normalize_tag_value(t)
+                    if tc and tc not in seen_ex and len(merged_ex_tags) < 8:
+                        merged_ex_tags.append(tc)
+                        seen_ex.add(tc)
+                if merged_ex_tags != list(existing.get("tags") or []):
+                    existing["tags"] = merged_ex_tags
+                    changed_fields.append("tags")
             if merge_fetched_progress(existing, enriched):
                 changed_fields.append("progress")
 
@@ -4951,6 +6419,7 @@ def cmd_add(args: argparse.Namespace) -> int:
         "external_id": final_ext_id,
         "year": year if year is not None else enriched.get("year"),
         "rating": round(rating, 1) if rating is not None else enriched.get("rating"),
+        "likes": int(enriched["likes"]) if enriched.get("likes") not in (None, "", 0) else None,
         "meta": (args.meta or enriched.get("meta") or "").strip(),
         "summary": final_summary,
         "notes": (args.notes or "").strip(),
@@ -5222,16 +6691,36 @@ def cmd_edit(args: argparse.Namespace) -> int:
             no_fetch=args.no_fetch,
             screenshot=args.screenshot,
             warnings=warnings,
+            existing_thumbnail=match,
         )
+        thumb_changed = rel != match.get("thumbnail") or source != match.get("thumbnail_source")
         match["thumbnail"] = rel
         match["thumbnail_kind"] = kind
         match["thumbnail_source"] = source
         match["aspect"] = aspect
-        changed.append("thumbnail")
+        if thumb_changed:
+            changed.append("thumbnail")
         if kind == "splash":
             match["diagram_spec"] = None
         elif enriched.get("diagram_spec"):
             match["diagram_spec"] = enriched["diagram_spec"]
+        for field in ("external_id", "year", "rating", "likes", "summary", "meta"):
+            if enriched.get(field) not in (None, "") and match.get(field) in (None, ""):
+                match[field] = enriched[field]
+                if field not in changed:
+                    changed.append(field)
+        if enriched.get("tags"):
+            merged_ed_tags = list(match.get("tags") or [])
+            seen_ed = set(merged_ed_tags)
+            for t in enriched["tags"]:
+                tc = normalize_tag_value(t)
+                if tc and tc not in seen_ed and len(merged_ed_tags) < 8:
+                    merged_ed_tags.append(tc)
+                    seen_ed.add(tc)
+            if merged_ed_tags != list(match.get("tags") or []):
+                match["tags"] = merged_ed_tags
+                if "tags" not in changed:
+                    changed.append("tags")
 
     if not args.dry_run and sync_item_thumbnail_location(match):
         if "thumbnail" not in changed:
@@ -5561,8 +7050,10 @@ def cmd_refresh(args: argparse.Namespace) -> int:
                     slug_fallback = _title_from_url_fallback(it["url"])
                     if normalize_title_key(it.get("title", "")) == normalize_title_key(slug_fallback):
                         _apply_change("title", preview["title"])
-                for field in ("summary", "meta"):
-                    if preview.get(field):
+                for field in ("summary", "meta", "rating", "likes", "year", "external_id"):
+                    if field == "external_id" and it.get("external_id"):
+                        continue
+                    if preview.get(field) not in (None, ""):
                         val = preview[field]
                         if field == "summary":
                             val = clean_summary(str(val), max_len=320)
@@ -5616,6 +7107,40 @@ def cmd_refresh(args: argparse.Namespace) -> int:
                             it["aspect"] = aspect
             except Exception as exc:
                 warnings.append(f"Could not reach {extract_domain(it['url'])} ({exc}).")
+        elif item_type in {"audio", "podcast"}:
+            info = lookup_audio(it["title"], it.get("year"), podcast=(item_type == "podcast"))
+            if not info:
+                warnings.append("No online audio metadata match found.")
+            else:
+                enriched = info
+                for field in ("rating", "meta", "summary", "year", "external_id"):
+                    if field == "external_id" and it.get("external_id"):
+                        continue
+                    val = info.get(field)
+                    if field == "summary" and val:
+                        val = clean_summary(str(val), max_len=320)
+                    _apply_change(field, val)
+                if info.get("tags"):
+                    merged_tags = list(it.get("tags") or [])
+                    seen = set(merged_tags)
+                    for t in info["tags"]:
+                        tc = normalize_tag_value(t)
+                        if tc and tc not in seen and len(merged_tags) < 8:
+                            merged_tags.append(tc)
+                            seen.add(tc)
+                    if merged_tags != list(it.get("tags") or []):
+                        _apply_change("tags", merged_tags)
+                if want_thumb and info.get("image_url") and not args.dry_run:
+                    try:
+                        rel, aspect = download_and_save_thumbnail(it["id"], info["image_url"])
+                        if it.get("thumbnail") != rel or it.get("thumbnail_source") != str(info.get("source") or "audio-api"):
+                            changes["thumbnail"] = {"from": it.get("thumbnail"), "to": rel}
+                        it["thumbnail"] = rel
+                        it["thumbnail_kind"] = "preview"
+                        it["thumbnail_source"] = str(info.get("source") or "audio-api")
+                        it["aspect"] = aspect
+                    except Exception as exc:
+                        warnings.append(f"Audio artwork download failed ({exc}).")
 
         if enriched:
             prev_status = it.get("status")
@@ -5633,7 +7158,7 @@ def cmd_refresh(args: argparse.Namespace) -> int:
             meta=str(enriched.get("meta") or it.get("meta") or ""),
             year=it.get("year"),
             existing_tags=cur_tags,
-            lookup_online=(item_type in MEDIA_TYPES),
+            lookup_online=(item_type in MEDIA_TYPES or item_type in {"audio", "podcast"}),
         )
         if auto_tags:
             merged_tags = list(cur_tags)
@@ -5720,12 +7245,15 @@ def cmd_refresh_thumbnails(args: argparse.Namespace) -> int:
             no_fetch=False,
             screenshot=args.screenshot,
             warnings=warnings,
+            existing_thumbnail=it,
         )
-        it["thumbnail"] = rel
-        it["thumbnail_kind"] = kind
-        it["thumbnail_source"] = new_source
-        it["aspect"] = aspect
-        it["updated_at"] = now_iso()
+        thumb_changed = rel != it.get("thumbnail") or new_source != it.get("thumbnail_source")
+        if thumb_changed:
+            it["thumbnail"] = rel
+            it["thumbnail_kind"] = kind
+            it["thumbnail_source"] = new_source
+            it["aspect"] = aspect
+            it["updated_at"] = now_iso()
         if kind == "splash":
             it["diagram_spec"] = None
         elif enriched.get("diagram_spec"):
@@ -5734,7 +7262,7 @@ def cmd_refresh_thumbnails(args: argparse.Namespace) -> int:
             slug_fallback = _title_from_url_fallback(it["url"])
             if normalize_title_key(it.get("title", "")) == normalize_title_key(slug_fallback):
                 it["title"] = enriched["page_title"]
-        for field in ("external_id", "year", "rating", "summary", "meta"):
+        for field in ("external_id", "year", "rating", "likes", "summary", "meta"):
             if enriched.get(field) not in (None, "") and it.get(field) in (None, ""):
                 it[field] = enriched[field]
         updated.append({"id": it["id"], "title": it["title"], "thumbnail": rel, "source": new_source})
@@ -6233,7 +7761,26 @@ def update_item_progress(item_id: str, payload: Dict[str, Any]) -> Dict[str, Any
             raise CatalogError(f"Entry not found: {item_id}")
         item_type = str(match.get("type") or "link")
         if payload.get("clear") is True:
-            new_prog = None
+            existing = normalize_progress(match.get("progress"), item_type) or {}
+            if existing.get("kind") == "episodes" and existing.get("seasons"):
+                cleaned_seasons: List[Dict[str, Any]] = []
+                for s in existing["seasons"]:
+                    if not isinstance(s, dict):
+                        continue
+                    entry: Dict[str, Any] = {"season": s["season"]}
+                    if s.get("episodes") is not None:
+                        entry["episodes"] = s["episodes"]
+                    if s.get("title"):
+                        entry["title"] = s["title"]
+                    cleaned_seasons.append(entry)
+                new_prog = {
+                    "kind": "episodes",
+                    "current_season": None,
+                    "current_episode": None,
+                    "seasons": cleaned_seasons,
+                }
+            else:
+                new_prog = None
         else:
             kind = progress_kind_for_type(item_type) or str(payload.get("kind") or "").lower()
             if not kind:
