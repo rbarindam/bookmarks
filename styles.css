@@ -3131,6 +3131,7 @@ body.has-dragging .fab-trash {
 .md-link-btn:hover { background: var(--surface-hover); color: var(--ink); }
 .md-link-btn.is-insert { border-color: var(--brand); background: var(--brand); color: #ffffff; }
 .md-link-btn.is-insert:hover { filter: brightness(1.06); color: #ffffff; }
+.pill-btn { border-radius: 999px; }
 .md-link-err { flex: 1 0 100%; font-size: 11px; color: var(--danger); }
 .md-mode-switch { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--surface-soft); border: 1px solid var(--line); margin-left: auto; }
 .md-mode-btn { height: 20px; padding: 0 8px; border: none; border-radius: 5px; background: transparent; color: var(--ink-3); font-family: var(--font-mono); font-size: 10px; font-weight: 600; cursor: pointer; }

@@ -5,9 +5,7 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="folder view refinement">
-      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-    </list>
+    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="new folder flow" />
     <list id="008980b1-a976-431f-943c-2e0800df47b6" name="Project Locals" comment="" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -490,14 +488,21 @@
       <option name="project" value="LOCAL" />
       <updated>1798534988082</updated>
     </task>
-    <option name="localTasksCounter" value="42" />
+    <task id="LOCAL-00042" summary="new folder flow">
+      <option name="closed" value="true" />
+      <created>1798536516098</created>
+      <option name="number" value="00042" />
+      <option name="presentableId" value="LOCAL-00042" />
+      <option name="project" value="LOCAL" />
+      <updated>1798536516098</updated>
+    </task>
+    <option name="localTasksCounter" value="43" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
     <option name="version" value="3" />
   </component>
   <component name="VcsManagerConfiguration">
-    <MESSAGE value="app upgrades," />
     <MESSAGE value="app upgrades" />
     <MESSAGE value="app upgrades &amp; data updates" />
     <MESSAGE value="app data moved to iCloud drive," />
@@ -522,6 +527,7 @@
     <MESSAGE value="refinement," />
     <MESSAGE value="refinement in fetch, and ui" />
     <MESSAGE value="folder view refinement" />
-    <option name="LAST_COMMIT_MESSAGE" value="folder view refinement" />
+    <MESSAGE value="new folder flow" />
+    <option name="LAST_COMMIT_MESSAGE" value="new folder flow" />
   </component>
 </project>

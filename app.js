@@ -1142,7 +1142,7 @@
     });
     const folderCounter = createFolderCounter(nameIn);
     const submitBtn = h("button", { type: "submit", className: "primary-btn" }, "Create & Move");
-    const cancelBtn = h("button", { type: "button", className: "mini-btn" }, "Cancel");
+    const cancelBtn = h("button", { type: "button", className: "mini-btn pill-btn" }, "Cancel");
 
     const close = () => {
       document.removeEventListener("keydown", onKeyDown, true);
@@ -3655,7 +3655,7 @@
     linkBar.appendChild(linkTextIn);
     linkBar.appendChild(linkUrlIn);
     linkBar.appendChild(h("button", { type: "button", className: "md-link-btn is-insert", onClick: insertLinkFromBar }, "Insert"));
-    linkBar.appendChild(h("button", { type: "button", className: "md-link-btn", onClick: () => closeLinkBar({ refocus: true }) }, "Cancel"));
+    linkBar.appendChild(h("button", { type: "button", className: "md-link-btn pill-btn", onClick: () => closeLinkBar({ refocus: true }) }, "Cancel"));
     linkBar.appendChild(linkErr);
 
     const writeTab = h("button", { type: "button", className: "md-mode-btn active", onClick: () => setMode(false) }, "Write");
@@ -4008,7 +4008,7 @@
     );
 
     els.modalEditRight.innerHTML = "";
-    els.modalEditRight.appendChild(h("button", { type: "button", className: "mini-btn", onClick: () => { state.modalMode = "view"; renderModal(item); } }, "Cancel"));
+    els.modalEditRight.appendChild(h("button", { type: "button", className: "mini-btn pill-btn", onClick: () => { state.modalMode = "view"; renderModal(item); } }, "Cancel"));
     els.modalEditRight.appendChild(h("button", { type: "submit", className: "primary-btn", form: "editItemForm" }, "Save"));
 
     els.modalBody.appendChild(form);
@@ -4370,9 +4370,9 @@
     const valid = THEME_ORDER.includes(mode) ? mode : "auto";
     state.themeMode = valid;
     document.documentElement.setAttribute("data-theme", resolveEffectiveTheme(valid));
-    els.themeIconAuto.hidden = valid !== "auto";
-    els.themeIconLight.hidden = valid !== "light";
-    els.themeIconDark.hidden = valid !== "dark";
+    els.themeIconAuto.toggleAttribute("hidden", valid !== "auto");
+    els.themeIconLight.toggleAttribute("hidden", valid !== "light");
+    els.themeIconDark.toggleAttribute("hidden", valid !== "dark");
     const label = valid.charAt(0).toUpperCase() + valid.slice(1);
     els.themeToggle.setAttribute("aria-label", `Theme mode: ${label}`);
     els.themeToggle.title = `Theme: ${label} (click to switch Auto / Light / Dark)`;
