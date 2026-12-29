@@ -13,6 +13,7 @@
     "app-link": { label: "App", plural: "Apps", color: "#059669" },
     story: { label: "Story", plural: "Stories", color: "#f97316" },
     video: { label: "Video", plural: "Videos", color: "#7c3aed" },
+    place: { label: "Place", plural: "Places", color: "#d97706" },
     link: { label: "Link", plural: "Links", color: "#4f46e5" },
   };
 
@@ -25,6 +26,7 @@
     Apps: { fg: "#10b981", bgLight: "#d1fae5", bgDark: "rgba(16,185,129,0.18)" },
     Videos: { fg: "#7c3aed", bgLight: "#ede9fe", bgDark: "rgba(124,58,237,0.18)" },
     Stories: { fg: "#f97316", bgLight: "#ffedd5", bgDark: "rgba(249,115,22,0.18)" },
+    Places: { fg: "#d97706", bgLight: "#fef3c7", bgDark: "rgba(217,119,6,0.18)" },
     Links: { fg: "#4f46e5", bgLight: "#e0e7ff", bgDark: "rgba(79,70,229,0.18)" },
   };
 
@@ -129,6 +131,14 @@
       hillsLight: ["#d49a73", "#a36844", "#5c3926"],
       hillsDark: ["#5b3622", "#3a2217", "#1d120d"],
     },
+    Places: {
+      desc: "Cafes, spots & destinations worth visiting.",
+      skyLight: ["#fef8ec", "#fde9c4", "#e7f3e8", "#f3f6ec"],
+      skyDark: ["#241e12", "#342816", "#18241d", "#101614"],
+      sunLight: "#fde68a", sunDark: "#f59e0b",
+      hillsLight: ["#9eb89a", "#6e8f6d", "#455d47"],
+      hillsDark: ["#334a36", "#233326", "#141d17"],
+    },
     Links: {
       desc: "References, tools & corners of the web.",
       skyLight: ["#eef1fd", "#dfe5fb", "#eaeafa", "#f2f4fc"],
@@ -166,9 +176,10 @@
   const TIME_PROGRESS_TYPES = new Set(["movie", "anime-movie", "video", "audio", "podcast"]);
   const EPISODE_PROGRESS_TYPES = new Set(["series", "anime"]);
   const RENTED_TYPES = new Set(["movie", "anime-movie", "series", "anime", "app-link", "book", "video"]);
-  const BOOKED_TYPES = new Set(["movie", "anime-movie", "book"]);
+  const BOOKED_TYPES = new Set(["movie", "anime-movie", "book", "place"]);
+  const BOUGHT_EXCLUDED_TYPES = new Set(["place"]);
 
-  const FOLDER_ORDER = ["Movies", "Series", "Anime", "Books", "Audio", "Apps", "Videos", "Stories", "Links"];
+  const FOLDER_ORDER = ["Movies", "Series", "Anime", "Books", "Audio", "Apps", "Videos", "Stories", "Places", "Links"];
 
   const LINK_LABEL_EXACT = {
     "amzn.in": "amazon", "amzn.to": "amazon", "amzn.eu": "amazon", "a.co": "amazon",
@@ -184,6 +195,8 @@
     "imdb.com": "imdb", "netflix.com": "netflix", "youtube.com": "youtube", "vimeo.com": "vimeo",
     "spotify.com": "spotify", "github.com": "github", "reddit.com": "reddit", "medium.com": "medium",
     "substack.com": "substack", "mubi.com": "mubi", "kobo.com": "kobo", "flipkart.com": "flipkart",
+    "maps.app.goo.gl": "google maps", "maps.google.com": "google maps",
+    "maps.apple.com": "apple maps", "maps.apple": "apple maps",
   };
   const LINK_PREFIX_MATCH = [
     ["amazon.", "amazon"], ["audible.", "audible"], ["kindle.", "kindle"], ["books.google.", "google books"],
@@ -401,13 +414,29 @@
     return version ? `${path}?v=${encodeURIComponent(version)}` : path;
   }
 
+  function isGoogleMapsUrlParts(host, path) {
+    if (host === "maps.app.goo.gl") return true;
+    if (host === "goo.gl" && path.startsWith("/maps")) return true;
+    if (host.startsWith("maps.google.")) return true;
+    if (/^(?:maps\.)?google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(host) && (path === "/maps" || path.startsWith("/maps/"))) return true;
+    return false;
+  }
+
+  function isAppleMapsUrlParts(host) {
+    return host === "maps.apple.com" || host === "maps.apple" || host.endsWith(".maps.apple.com");
+  }
+
   function deriveLinkLabel(url) {
     if (!url) return "link";
     try {
-      let host = new URL(url.trim()).hostname.toLowerCase().replace(/\.$/, "");
+      const parsed = new URL(url.trim());
+      let host = parsed.hostname.toLowerCase().replace(/\.$/, "");
       for (const pfx of ["www.", "m.", "en.", "mobile."]) {
         if (host.startsWith(pfx)) host = host.slice(pfx.length);
       }
+      const path = (parsed.pathname || "").toLowerCase();
+      if (isGoogleMapsUrlParts(host, path)) return "google maps";
+      if (isAppleMapsUrlParts(host)) return "apple maps";
       if (LINK_LABEL_EXACT[host]) return LINK_LABEL_EXACT[host];
       for (const [pfx, label] of LINK_PREFIX_MATCH) {
         if (host.startsWith(pfx)) return label;
@@ -671,9 +700,9 @@
   function normalizeStatusKey(raw) {
     const k = String(raw || "").toLowerCase();
     if (STATUS_ORDER.includes(k)) return k;
-    if (["watched", "read", "listened", "used", "built", "done"].includes(k)) return "complete";
-    if (["watching", "reading", "listening", "testing", "building"].includes(k)) return "in-progress";
-    if (["wishlist", "to-build", "to-watch", "to-read", "to-listen", "to-try"].includes(k)) return "wishlisted";
+    if (["watched", "read", "listened", "used", "built", "done", "visited"].includes(k)) return "complete";
+    if (["watching", "reading", "listening", "testing", "building", "visiting"].includes(k)) return "in-progress";
+    if (["wishlist", "to-build", "to-watch", "to-read", "to-listen", "to-try", "to-visit"].includes(k)) return "wishlisted";
     if (["dropped", "dnf", "quit"].includes(k)) return "abandoned";
     if (["rewatch", "saved", "bookmark"].includes(k)) return "bookmarked";
     return "wishlisted";
@@ -683,10 +712,13 @@
     const list = STATUS_ORDER.filter((st) => {
       if (st === "rented") return RENTED_TYPES.has(itemType);
       if (st === "booked") return BOOKED_TYPES.has(itemType);
+      if (st === "bought") return !BOUGHT_EXCLUDED_TYPES.has(itemType);
       return true;
     });
     if (currentStatus && !list.includes(currentStatus) && STATUS_ORDER.includes(currentStatus)) {
-      list.push(currentStatus);
+      if (!(itemType === "place" && currentStatus === "rented")) {
+        list.push(currentStatus);
+      }
     }
     return list;
   }
@@ -699,11 +731,13 @@
     if (canon === "booked") return itemType === "book" ? "Ordered" : "Booked";
     if (canon === "bought") return "Bought";
     if (canon === "rented") {
+      if (itemType === "place") return "Booked";
       if (isAppLink) return "Subscribed";
       if (itemType === "book" || itemType === "video") return "Borrowed";
       return "Rented";
     }
     if (canon === "complete") {
+      if (itemType === "place") return "Visited";
       if (VIDEO_TYPES.has(itemType)) return "Watched";
       if (BOOK_TYPES.has(itemType)) return "Read";
       if (AUDIO_TYPES.has(itemType)) return "Listened";
@@ -712,6 +746,7 @@
       return "Complete";
     }
     if (canon === "in-progress") {
+      if (itemType === "place") return "Visiting";
       if (VIDEO_TYPES.has(itemType)) return "Watching";
       if (BOOK_TYPES.has(itemType)) return "Reading";
       if (AUDIO_TYPES.has(itemType)) return "Listening";
@@ -719,6 +754,7 @@
       if (isAppLink) return "Testing";
       return "In-progress";
     }
+    if (itemType === "place") return "To Visit";
     if (VIDEO_TYPES.has(itemType)) return "To Watch";
     if (BOOK_TYPES.has(itemType)) return "To Read";
     if (AUDIO_TYPES.has(itemType)) return "To Listen";
@@ -2203,7 +2239,10 @@
     ]);
     els.statusBar.appendChild(allPill);
 
-    for (const key of STATUS_ORDER) {
+    const statusKeys = uniformType === "place"
+      ? STATUS_ORDER.filter((k) => statusesForType("place", state.statusFilter).includes(k) || (statusCounts[k] || 0) > 0)
+      : STATUS_ORDER;
+    for (const key of statusKeys) {
       const label = uniformType ? statusLabel(key, uniformType) : CANONICAL_STATUS_LABELS[key];
       const count = statusCounts[key] || 0;
       const pill = h("button", {
@@ -4570,6 +4609,42 @@
     els.modalBody.appendChild(form);
   }
 
+  function renderSummaryContent(summary) {
+    const lines = String(summary || "").split("\n");
+    const children = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (i > 0) children.push(document.createTextNode("\n"));
+      const line = lines[i];
+      const mWeb = /^(Website:\s*)(https?:\/\/\S+)(.*)$/i.exec(line);
+      if (mWeb) {
+        const href = safeHttpUrl(mWeb[2]);
+        if (href) {
+          children.push(document.createTextNode(mWeb[1]));
+          children.push(h("a", { href, target: "_blank", rel: "noopener noreferrer" }, mWeb[2]));
+          if (mWeb[3]) children.push(document.createTextNode(mWeb[3]));
+          continue;
+        }
+      }
+      const mEmail = /^(Email:\s*)([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})(.*)$/i.exec(line);
+      if (mEmail) {
+        children.push(document.createTextNode(mEmail[1]));
+        children.push(h("a", { href: `mailto:${mEmail[2]}` }, mEmail[2]));
+        if (mEmail[3]) children.push(document.createTextNode(mEmail[3]));
+        continue;
+      }
+      const mPhone = /^(Phone:\s*)(\+?[\d][\d\s\-()]{5,})(.*)$/i.exec(line);
+      if (mPhone) {
+        const telHref = mPhone[2].replace(/[^\d+]/g, "");
+        children.push(document.createTextNode(mPhone[1]));
+        children.push(h("a", { href: `tel:${telHref}` }, mPhone[2]));
+        if (mPhone[3]) children.push(document.createTextNode(mPhone[3]));
+        continue;
+      }
+      children.push(document.createTextNode(line));
+    }
+    return children;
+  }
+
   function renderModal(item) {
     if (state.modalMode === "edit" && state.serverOnline) {
       renderModalEditForm(item);
@@ -4650,7 +4725,7 @@
             : null,
         item.meta ? h("span", {}, item.meta) : null,
       ]),
-      item.summary ? h("p", { className: "modal-summary" }, item.summary) : null,
+      item.summary ? h("p", { className: "modal-summary" }, renderSummaryContent(item.summary)) : null,
       item.notes ? h("div", { className: "modal-notes" }, [h("span", { className: "modal-notes-label" }, "Notes"), h("div", { className: "modal-notes-body" }, [renderMarkdown(item.notes, item)])]) : null,
       (item.tags || []).length > 0
         ? h("div", { className: "modal-tags" }, item.tags.map((tag) => h("button", { type: "button", className: "tag-chip", onClick: () => { closeModal(); state.tag = tag; render(); } }, `#${tag}`)))
@@ -4679,6 +4754,7 @@
     if (top === "apps" || top === "app") return "app";
     if (top === "videos" || top === "video") return "video";
     if (top === "stories" || top === "story") return "story";
+    if (top === "places" || top === "place") return "place";
     if (top === "links" || top === "link") return "link";
     return "";
   }
@@ -4748,6 +4824,12 @@
       if (host === "apps.apple.com" || (host === "play.google.com" && lower.includes("/store/apps"))) {
         return "app-link";
       }
+      try {
+        const pPath = new URL(url).pathname.toLowerCase();
+        if (isGoogleMapsUrlParts(host, pPath) || isAppleMapsUrlParts(host)) {
+          return "place";
+        }
+      } catch {}
       if (host === "myanimelist.net" || host === "anilist.co" || host === "kitsu.io" || host === "kitsu.app" || host === "crunchyroll.com") {
         if (lower.includes("/manga/")) return "book";
         if (lower.includes("/movie/")) return "anime-movie";

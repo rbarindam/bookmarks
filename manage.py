@@ -50,6 +50,8 @@ ROOT_DIR = Path(__file__).resolve().parent
 ICLOUD_DRIVE_DIR = Path.home() / "Library" / "Mobile Documents" / "com~apple~CloudDocs"
 DEFAULT_STORAGE_DIR = ICLOUD_DRIVE_DIR / "Bookmarks"
 STORAGE_DIR = Path(os.environ.get("BOOKMARKS_DATA_DIR") or DEFAULT_STORAGE_DIR).expanduser()
+MAP_SRC_PATH = ROOT_DIR / "tools" / "bookmarks_map.swift"
+MAP_BIN_PATH = ROOT_DIR / "bin" / "bookmarks-map"
 DATA_DIR = STORAGE_DIR / "data"
 ENTRIES_PATH = DATA_DIR / "entries.json"
 CATALOG_JS_PATH = DATA_DIR / "catalog.js"
@@ -82,6 +84,7 @@ ALLOWED_ROOTS = {
     "Apps",
     "Videos",
     "Stories",
+    "Places",
     "Links",
 }
 
@@ -99,6 +102,7 @@ VALID_TYPES = {
     "app-link",
     "story",
     "video",
+    "place",
     "link",
 }
 
@@ -139,6 +143,20 @@ TYPE_ALIASES = {
     "videos": "video",
     "clip": "video",
     "youtube": "video",
+    "place": "place",
+    "places": "place",
+    "location": "place",
+    "locations": "place",
+    "map": "place",
+    "maps": "place",
+    "restaurant": "place",
+    "cafe": "place",
+    "hotel": "place",
+    "venue": "place",
+    "spot": "place",
+    "destination": "place",
+    "pin": "place",
+    "address": "place",
 }
 
 DEFAULT_FOLDER_BY_TYPE = {
@@ -153,6 +171,7 @@ DEFAULT_FOLDER_BY_TYPE = {
     "app-link": "Apps",
     "story": "Stories",
     "video": "Videos",
+    "place": "Places",
     "link": "Links",
 }
 
@@ -192,6 +211,8 @@ STATUS_ALIASES = {
     "to_try": "wishlisted",
     "to-build": "wishlisted",
     "to_build": "wishlisted",
+    "to-visit": "wishlisted",
+    "to_visit": "wishlisted",
     "plan": "wishlisted",
     "plan-to-watch": "wishlisted",
     "planned": "wishlisted",
@@ -210,6 +231,7 @@ STATUS_ALIASES = {
     "testing": "in-progress",
     "trying": "in-progress",
     "building": "in-progress",
+    "visiting": "in-progress",
     "wip": "in-progress",
     "started": "in-progress",
     "current": "in-progress",
@@ -224,6 +246,7 @@ STATUS_ALIASES = {
     "done": "complete",
     "finished": "complete",
     "built": "complete",
+    "visited": "complete",
     "shipped": "complete",
     "seen": "complete",
     "heard": "complete",
@@ -297,6 +320,10 @@ LINK_LABEL_EXACT = {
     "mubi.com": "mubi",
     "kobo.com": "kobo",
     "flipkart.com": "flipkart",
+    "maps.app.goo.gl": "google maps",
+    "maps.google.com": "google maps",
+    "maps.apple.com": "apple maps",
+    "maps.apple": "apple maps",
 }
 
 LINK_LABEL_PREFIX_MATCH = [
@@ -357,6 +384,12 @@ ROOT_ALIASES = {
     "stories": "Stories",
     "video": "Videos",
     "videos": "Videos",
+    "place": "Places",
+    "places": "Places",
+    "location": "Places",
+    "locations": "Places",
+    "map": "Places",
+    "maps": "Places",
     "link": "Links",
     "links": "Links",
 }
@@ -803,7 +836,21 @@ def status_label_for_type(status: str, item_type: str = "link", folder: str = ""
         return "Bookmarked"
     if canon == "abandoned":
         return "Abandoned"
+    if canon == "booked":
+        return "Ordered" if item_type == "book" else "Booked"
+    if canon == "bought":
+        return "Bought"
+    if canon == "rented":
+        if item_type == "place":
+            return "Booked"
+        if is_app_link or item_type == "app-link":
+            return "Subscribed"
+        if item_type in {"book", "video"}:
+            return "Borrowed"
+        return "Rented"
     if canon == "complete":
+        if item_type == "place":
+            return "Visited"
         if item_type in video_types:
             return "Watched"
         if item_type in book_types:
@@ -816,6 +863,8 @@ def status_label_for_type(status: str, item_type: str = "link", folder: str = ""
             return "Used"
         return "Complete"
     if canon == "in-progress":
+        if item_type == "place":
+            return "Visiting"
         if item_type in video_types:
             return "Watching"
         if item_type in book_types:
@@ -828,6 +877,8 @@ def status_label_for_type(status: str, item_type: str = "link", folder: str = ""
             return "Testing"
         return "In-progress"
     # wishlisted
+    if item_type == "place":
+        return "To Visit"
     if item_type in video_types:
         return "To Watch"
     if item_type in book_types:
@@ -1029,6 +1080,11 @@ def derive_link_label(url: str) -> str:
     """Shorten a URL into a clean, concise brand label (e.g. amazon, netflix, youtube)."""
     if not url:
         return "link"
+    provider = detect_maps_provider(url)
+    if provider == "google-maps":
+        return "google maps"
+    if provider == "apple-maps":
+        return "apple maps"
     try:
         parsed = urllib.parse.urlsplit(url.strip())
         host = (parsed.hostname or "").lower().rstrip(".")
@@ -1087,6 +1143,8 @@ def sync_status_history(item: Dict[str, Any], *, sort_all: bool = False) -> None
             if not isinstance(entry, dict):
                 continue
             st = STATUS_ALIASES.get(str(entry.get("status") or "").lower(), str(entry.get("status") or "").lower())
+            if item.get("type") == "place" and st == "rented":
+                st = "booked"
             if st not in VALID_STATUSES:
                 continue
             at = str(entry.get("at") or "").strip()
@@ -1099,6 +1157,8 @@ def sync_status_history(item: Dict[str, Any], *, sort_all: bool = False) -> None
             hist.append(row)
     if not hist:
         fallback_st = STATUS_ALIASES.get(str(item.get("status") or "").lower(), str(item.get("status") or "").lower())
+        if item.get("type") == "place" and fallback_st == "rented":
+            fallback_st = "booked"
         if fallback_st not in VALID_STATUSES:
             fallback_st = "wishlisted"
         fallback_at = str(item.get("status_updated_at") or item.get("added_at") or now_iso()).strip()
@@ -1120,6 +1180,8 @@ def record_status_change(
     """Append a status change entry (with custom date if given) and sync latest state."""
     sync_status_history(item)
     canon = STATUS_ALIASES.get(new_status.lower(), new_status.lower())
+    if item.get("type") == "place" and canon == "rented":
+        canon = "booked"
     if canon not in VALID_STATUSES:
         raise CatalogError(f"Unknown status '{new_status}'. Valid: {', '.join(sorted(VALID_STATUSES))}")
     ts = parse_flexible_date(at) if at else now_iso()
@@ -1253,6 +1315,8 @@ def normalize_type(raw_type: Optional[str], folder: Optional[str] = None) -> str
             return "story"
         if parts[:1] == ["videos"] or parts[:1] == ["video"]:
             return "video"
+        if parts[:1] == ["places"] or parts[:1] == ["place"]:
+            return "place"
     return "link"
 
 
@@ -1323,6 +1387,11 @@ def normalize_status(raw_status: Optional[str], folder: str, item_type: str) -> 
             raise CatalogError(
                 f"Unknown status '{raw_status}'. Valid statuses: {', '.join(sorted(VALID_STATUSES))}"
             )
+        if item_type == "place":
+            if key == "rented":
+                return "booked"
+            if key == "bought":
+                raise CatalogError("Status 'bought' is not applicable for places.")
         return key
     if item_type in {"video", "story", "link"}:
         return "bookmarked"
@@ -2144,6 +2213,8 @@ def _infer_type_from_url(url: str) -> Optional[str]:
         return "audio"
     if host == "apps.apple.com":
         return "app-link"
+    if is_maps_url(url):
+        return "place"
     return "link"
 
 
@@ -2640,6 +2711,14 @@ def _extract_json_ld_metadata(raw_blocks: Sequence[str], base_url: str = "") -> 
         "tvseries",
         "book",
         "softwareapplication",
+        "restaurant",
+        "cafeorcoffeeshop",
+        "localbusiness",
+        "hotel",
+        "lodgingbusiness",
+        "touristattraction",
+        "store",
+        "place",
         "article",
         "newsarticle",
         "blogposting",
@@ -2711,6 +2790,75 @@ def _extract_json_ld_metadata(raw_blocks: Sequence[str], base_url: str = "") -> 
                     author_name = str(first.get("name") or "").strip()
             if author_name:
                 out["meta"] = strip_html(author_name)[:80]
+        if not out.get("telephone") and isinstance(obj.get("telephone"), str) and obj["telephone"].strip():
+            out["telephone"] = strip_html(obj["telephone"]).strip()
+        if not out.get("email") and isinstance(obj.get("email"), str) and obj["email"].strip():
+            out["email"] = strip_html(obj["email"]).strip().replace("mailto:", "")
+        if not out.get("website") and isinstance(obj.get("url"), str) and obj["url"].strip().startswith(("http://", "https://")):
+            out["website"] = obj["url"].strip()
+        if not out.get("opening_hours"):
+            oh = obj.get("openingHours")
+            if isinstance(oh, str) and oh.strip():
+                out["opening_hours"] = oh.strip()
+            elif isinstance(oh, list) and oh:
+                out["opening_hours"] = "; ".join(str(x).strip() for x in oh if str(x).strip())[:240]
+            else:
+                specs = obj.get("openingHoursSpecification")
+                if isinstance(specs, dict):
+                    specs = [specs]
+                if isinstance(specs, list):
+                    bits: List[str] = []
+                    for sp in specs[:7]:
+                        if not isinstance(sp, dict):
+                            continue
+                        days = sp.get("dayOfWeek")
+                        if isinstance(days, list):
+                            d_lbl = ", ".join(str(d).rsplit("/", 1)[-1][:3] for d in days if d)
+                        elif isinstance(days, str):
+                            d_lbl = days.rsplit("/", 1)[-1][:3]
+                        else:
+                            d_lbl = ""
+                        op = str(sp.get("opens") or "").strip()
+                        cl = str(sp.get("closes") or "").strip()
+                        if op and cl:
+                            bits.append(f"{d_lbl} {op}-{cl}".strip())
+                    if bits:
+                        out["opening_hours"] = "; ".join(bits)[:240]
+        if not out.get("address"):
+            addr = obj.get("address")
+            if isinstance(addr, str) and addr.strip():
+                out["address"] = strip_html(addr).strip()
+            elif isinstance(addr, dict):
+                a_parts = [
+                    str(addr.get(k) or "").strip()
+                    for k in ("streetAddress", "addressLocality", "addressRegion", "postalCode", "addressCountry")
+                    if str(addr.get(k) or "").strip()
+                ]
+                if a_parts:
+                    out["address"] = ", ".join(a_parts)
+        if out.get("lat") is None and isinstance(obj.get("geo"), dict):
+            try:
+                glat = float(obj["geo"].get("latitude"))
+                glon = float(obj["geo"].get("longitude"))
+                if -90 <= glat <= 90 and -180 <= glon <= 180:
+                    out["lat"] = glat
+                    out["lon"] = glon
+            except (TypeError, ValueError):
+                pass
+        if not out.get("place_type"):
+            raw_t = obj.get("@type")
+            types = [raw_t] if isinstance(raw_t, str) else (raw_t if isinstance(raw_t, list) else [])
+            for t in types:
+                tl = str(t).strip()
+                if tl.lower() in {
+                    "restaurant", "cafeorcoffeeshop", "hotel", "barorpub", "bakery",
+                    "museum", "park", "store", "touristattraction", "lodgingbusiness",
+                    "localbusiness", "fastfoodrestaurant", "icecreamshop", "gym",
+                    "bookStore".lower(), "hospital", "library", "movietheater",
+                }:
+                    pretty = re.sub(r"(?<!^)(?=[A-Z])", " ", tl)
+                    out["place_type"] = pretty.replace("Cafe Or Coffee Shop", "Cafe").capitalize()
+                    break
         if not out.get("rating"):
             agg = obj.get("aggregateRating")
             if isinstance(agg, dict) and agg.get("ratingValue") is not None:
@@ -3440,6 +3588,1052 @@ def _parse_generic_html_preview(text: str, final_url: str) -> Dict[str, Any]:
     return result
 
 
+# ---------------------------------------------------------------------------
+# Google Maps / Apple Maps parsing, enrichment & pinpointed previews
+# ---------------------------------------------------------------------------
+
+_GOOGLE_MAPS_HOST_RE = re.compile(r"^(?:maps\.)?google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$", re.I)
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
+_EMAIL_IGNORE_DOMAINS = (
+    "example.com", "example.org", "example.net", "google.com", "gstatic.com",
+    "apple.com", "schema.org", "w3.org", "sentry.io", "wixpress.com",
+    "cloudflare.com", "googleapis.com", "googleusercontent.com", "facebook.com",
+    "instagram.com", "twitter.com", "x.com", "domain.com", "email.com",
+)
+_WEBSITE_SKIP_HOSTS = (
+    "google.", "goo.gl", "apple.com", "maps.apple", "facebook.com", "fb.com",
+    "instagram.com", "twitter.com", "x.com", "tiktok.com", "youtube.com",
+    "youtu.be", "wikipedia.org", "yelp.com", "tripadvisor.", "zomato.com",
+    "swiggy.com", "booking.com", "agoda.com", "makemytrip.com", "ubereats.com",
+    "doordash.com", "linkedin.com", "wa.me", "whatsapp.com",
+)
+
+
+def detect_maps_provider(url: str) -> Optional[str]:
+    """Return 'google-maps', 'apple-maps', or None for a given URL."""
+    if not url:
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(url.strip())
+    except Exception:
+        return None
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if host.startswith("www."):
+        host = host[4:]
+    elif host.startswith("m."):
+        host = host[2:]
+    path = (parsed.path or "").lower()
+
+    if host in {"maps.app.goo.gl"}:
+        return "google-maps"
+    if host == "goo.gl" and path.startswith("/maps"):
+        return "google-maps"
+    if host.startswith("maps.google."):
+        return "google-maps"
+    if _GOOGLE_MAPS_HOST_RE.match(host) and (path == "/maps" or path.startswith("/maps/")):
+        return "google-maps"
+    if host in {"maps.apple.com", "maps.apple"} or host.endswith(".maps.apple.com"):
+        return "apple-maps"
+    return None
+
+
+def is_maps_url(url: str) -> bool:
+    return detect_maps_provider(url) is not None
+
+
+def _parse_lat_lon_pair(raw: str) -> Optional[Tuple[float, float]]:
+    if not raw:
+        return None
+    m = re.search(r"(-?\d{1,3}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)", str(raw))
+    if not m:
+        return None
+    try:
+        lat = float(m.group(1))
+        lon = float(m.group(2))
+    except ValueError:
+        return None
+    if -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0:
+        return lat, lon
+    return None
+
+
+def _clean_maps_place_name(raw: str) -> str:
+    if not raw:
+        return ""
+    text = urllib.parse.unquote_plus(str(raw)).strip()
+    text = strip_html(text)
+    # Strip trailing " - Google Maps" / " · Google Maps" / " - Apple Maps"
+    text = re.sub(r"\s*[-·|]\s*(?:Google|Apple)\s+Maps\s*$", "", text, flags=re.I).strip()
+    text = re.sub(r"\s+", " ", text)
+    if text.lower() in {"google maps", "apple maps", "maps", "place", "search", "dir"}:
+        return ""
+    # Reject bare coordinate strings as titles
+    if re.fullmatch(r"-?\d{1,3}(?:\.\d+)?\s*,\s*-?\d{1,3}(?:\.\d+)?", text):
+        return ""
+    return text[:160]
+
+
+def _unwrap_google_redirect_url(raw_url: str) -> str:
+    if not raw_url:
+        return ""
+    u = raw_url.strip()
+    try:
+        parsed = urllib.parse.urlsplit(u)
+        host = (parsed.hostname or "").lower()
+        if ("google." in host) and parsed.path in {"/url", "/local/url"}:
+            qs = urllib.parse.parse_qs(parsed.query)
+            for key in ("q", "url"):
+                vals = qs.get(key)
+                if vals and vals[0].startswith(("http://", "https://")):
+                    return vals[0].strip()
+    except Exception:
+        pass
+    return u
+
+
+def _zoom_to_span_meters(zoom: Optional[float]) -> float:
+    """Convert a web map zoom level (typically 12..19) to a tight vertical span in meters."""
+    if zoom is None or zoom <= 0:
+        return 600.0
+    # Approximate visible height in meters around mid-latitudes for an 800px tall viewport.
+    z = max(8.0, min(20.0, float(zoom)))
+    span = 600.0 * (2.0 ** (16.5 - z))
+    return max(160.0, min(25000.0, span))
+
+
+def parse_maps_url(url: str) -> Optional[Dict[str, Any]]:
+    """Extract provider, exact pin coordinates, zoom, name, address, and IDs from a Maps URL."""
+    provider = detect_maps_provider(url)
+    if not provider:
+        return None
+    parsed = urllib.parse.urlsplit(url.strip())
+    host = (parsed.hostname or "").lower().rstrip(".")
+    path = parsed.path or ""
+    qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=False)
+    is_short = (
+        host in {"maps.app.goo.gl"}
+        or (host == "goo.gl" and path.lower().startswith("/maps"))
+        or (host == "maps.apple" and path.lower().startswith("/p/"))
+    )
+
+    info: Dict[str, Any] = {
+        "provider": provider,
+        "url": url.strip(),
+        "is_short": is_short,
+        "lat": None,
+        "lon": None,
+        "zoom": None,
+        "place_name": "",
+        "address": "",
+        "external_id": "",
+    }
+
+    if provider == "google-maps":
+        # Prefer exact pin coordinates (!3d<lat>!4d<lon>) over camera center (@<lat>,<lon>).
+        decoded_full = urllib.parse.unquote(url)
+        m_pin = re.search(r"!3d(-?\d{1,3}\.\d+)!4d(-?\d{1,3}\.\d+)", decoded_full)
+        if m_pin:
+            pair = _parse_lat_lon_pair(f"{m_pin.group(1)},{m_pin.group(2)}")
+            if pair:
+                info["lat"], info["lon"] = pair
+
+        m_at = re.search(r"@(-?\d{1,3}\.\d+),(-?\d{1,3}\.\d+)(?:,(\d+(?:\.\d+)?)z)?", decoded_full)
+        if m_at:
+            if info["lat"] is None:
+                pair = _parse_lat_lon_pair(f"{m_at.group(1)},{m_at.group(2)}")
+                if pair:
+                    info["lat"], info["lon"] = pair
+            if m_at.group(3):
+                try:
+                    info["zoom"] = float(m_at.group(3))
+                except ValueError:
+                    pass
+
+        for z_key in ("z",):
+            if info["zoom"] is None and qs.get(z_key):
+                try:
+                    info["zoom"] = float(qs[z_key][0])
+                except ValueError:
+                    pass
+
+        for c_key in ("ll", "sll", "center", "q", "query", "destination"):
+            vals = qs.get(c_key) or []
+            if vals:
+                raw_v = vals[0].strip()
+                if info["lat"] is None and re.fullmatch(r"\s*-?\d{1,3}(?:\.\d+)?\s*,\s*-?\d{1,3}(?:\.\d+)?\s*", raw_v):
+                    pair = _parse_lat_lon_pair(raw_v)
+                    if pair:
+                        info["lat"], info["lon"] = pair
+
+        m_place = re.search(r"/maps/place/([^/@?#]+)", path, flags=re.I)
+        if m_place:
+            info["place_name"] = _clean_maps_place_name(m_place.group(1))
+        if not info["place_name"]:
+            for n_key in ("q", "query", "destination"):
+                vals = qs.get(n_key) or []
+                if vals:
+                    candidate = vals[0].strip()
+                    if candidate.lower().startswith("place_id:"):
+                        info["external_id"] = f"gmaps:place:{candidate.split(':', 1)[1].strip()}"
+                        continue
+                    cleaned = _clean_maps_place_name(candidate)
+                    if cleaned:
+                        info["place_name"] = cleaned
+                        break
+
+        m_ftid = re.search(r"!1s(0x[0-9a-f]+:0x[0-9a-f]+)", decoded_full, flags=re.I)
+        if m_ftid:
+            info["external_id"] = f"gmaps:ftid:{m_ftid.group(1).lower()}"
+        elif qs.get("cid"):
+            info["external_id"] = f"gmaps:cid:{qs['cid'][0].strip()}"
+        elif qs.get("query_place_id"):
+            info["external_id"] = f"gmaps:place:{qs['query_place_id'][0].strip()}"
+        elif qs.get("ftid"):
+            info["external_id"] = f"gmaps:ftid:{qs['ftid'][0].strip().lower()}"
+
+    else:  # apple-maps
+        for c_key in ("coordinate", "ll", "sll", "daddr", "q"):
+            vals = qs.get(c_key) or []
+            if vals:
+                raw_v = vals[0].strip()
+                if c_key == "q" and not re.fullmatch(r"\s*-?\d{1,3}(?:\.\d+)?\s*,\s*-?\d{1,3}(?:\.\d+)?\s*", raw_v):
+                    continue
+                pair = _parse_lat_lon_pair(raw_v)
+                if pair:
+                    info["lat"], info["lon"] = pair
+                    break
+
+        if qs.get("z"):
+            try:
+                info["zoom"] = float(qs["z"][0])
+            except ValueError:
+                pass
+        elif qs.get("spn"):
+            pair = _parse_lat_lon_pair(qs["spn"][0])
+            if pair and pair[0] > 0:
+                # Rough conversion from latitude delta degrees to zoom level
+                import math
+                approx_z = max(8.0, min(19.0, 10.0 - math.log2(max(pair[0], 1e-5))))
+                info["zoom"] = approx_z
+
+        for n_key in ("name", "q"):
+            vals = qs.get(n_key) or []
+            if vals:
+                cleaned = _clean_maps_place_name(vals[0])
+                if cleaned:
+                    info["place_name"] = cleaned
+                    break
+        if qs.get("address"):
+            info["address"] = strip_html(qs["address"][0]).strip()
+        if qs.get("auid"):
+            info["external_id"] = f"amaps:auid:{qs['auid'][0].strip()}"
+        elif qs.get("place-id"):
+            info["external_id"] = f"amaps:place:{qs['place-id'][0].strip()}"
+
+    return info
+
+
+def expand_maps_short_url(url: str) -> str:
+    """Safely follow redirects on short Google/Apple Maps share links and return final URL."""
+    try:
+        _, _, final_url = _http_fetch(
+            url,
+            headers={
+                "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+                "Accept-Language": "en-US,en;q=0.9",
+            },
+            max_bytes=128 * 1024,
+            allow_truncate=True,
+            max_attempts=3,
+        )
+        return final_url or url
+    except Exception:
+        return url
+
+
+def _extract_email_from_text(text: str) -> str:
+    if not text:
+        return ""
+    candidates: List[str] = []
+    for m in re.finditer(r"mailto:([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})", text, flags=re.I):
+        candidates.append(m.group(1))
+    if not candidates:
+        candidates = _EMAIL_RE.findall(text)
+    for raw in candidates:
+        em = raw.strip().lower().strip(".,;:'\"<>()")
+        if "@" not in em:
+            continue
+        local, domain = em.split("@", 1)
+        if not local or not domain:
+            continue
+        if any(em.endswith(ext) for ext in (".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif", ".css", ".js")):
+            continue
+        if any(bad in domain for bad in _EMAIL_IGNORE_DOMAINS):
+            continue
+        if local in {"noreply", "no-reply", "donotreply"}:
+            continue
+        return em
+    return ""
+
+
+def _parse_star_rating_to_10(raw_text: str) -> Optional[float]:
+    if not raw_text:
+        return None
+    m = re.search(r"(\d(?:\.\d)?)\s*(?:stars?|out of 5|/\s*5|★)", raw_text, flags=re.I)
+    if not m:
+        m = re.search(r"★+\s*·?\s*(\d(?:\.\d)?)", raw_text)
+    if not m:
+        return None
+    try:
+        val = float(m.group(1))
+        if 0.0 < val <= 5.0:
+            return round(val * 2.0, 1)
+    except ValueError:
+        pass
+    return None
+
+
+def _extract_place_details_from_html(html_text: str, final_url: str, provider: str) -> Dict[str, Any]:
+    """Extract whatever public place metadata exists in static HTML / JSON-LD / meta tags."""
+    out: Dict[str, Any] = {}
+    if not html_text:
+        return out
+    head_low = html_text[:8000].lower()
+    if any(marker in head_low for marker in (
+        "cf-browser-verification",
+        "<title>just a moment...</title>",
+        "attention required! | cloudflare",
+        "verify you are human",
+        "g-recaptcha-response",
+        "/sorry/index",
+    )):
+        return out
+
+    parser = _MetaParser()
+    try:
+        parser.feed(html_text)
+    except Exception:
+        pass
+
+    ld = _extract_json_ld_metadata(parser.ld_json_blocks, base_url=final_url)
+    for k in ("title", "summary", "rating", "telephone", "email", "website", "opening_hours", "address", "lat", "lon", "place_type", "image_url"):
+        if ld.get(k) not in (None, "", []):
+            out[k] = ld[k]
+
+    og_title = parser.meta.get("og:title") or parser.meta.get("twitter:title") or parser.title
+    og_desc = parser.meta.get("og:description") or parser.meta.get("twitter:description") or parser.meta.get("description")
+    og_img = parser.meta.get("og:image") or parser.meta.get("twitter:image") or ""
+
+    if not out.get("title") and og_title:
+        cleaned_t = _clean_maps_place_name(og_title.split(" · ")[0])
+        if cleaned_t:
+            out["title"] = cleaned_t
+
+    if og_desc:
+        desc_clean = strip_html(og_desc).strip()
+        if not out.get("rating"):
+            r = _parse_star_rating_to_10(desc_clean)
+            if r is not None:
+                out["rating"] = r
+        # Google Maps og:description often looks like "★★★★★ · Coffee shop · Indiranagar" or "Find local businesses..."
+        parts = [p.strip() for p in re.split(r"\s*·\s*", desc_clean) if p.strip()]
+        if parts and "find local businesses" not in desc_clean.lower() and "view maps and get driving directions" not in desc_clean.lower():
+            filtered = [p for p in parts if not re.fullmatch(r"[★☆⭐\s]+", p) and not re.fullmatch(r"\d(?:\.\d)?(?:\s*\([\d,]+\))?", p)]
+            if not out.get("place_type") and filtered:
+                # First concise non-star part is usually the category/type
+                cand = filtered[0]
+                if 2 <= len(cand) <= 48 and "," not in cand and not re.search(r"\b\d{5,6}\b", cand):
+                    out["place_type"] = cand
+            if not out.get("summary") and len(desc_clean) >= 18 and not desc_clean.startswith("★"):
+                out["summary"] = desc_clean
+        if not out.get("email"):
+            em = _extract_email_from_text(desc_clean)
+            if em:
+                out["email"] = em
+
+    if not out.get("image_url") and og_img:
+        out["image_url"] = urllib.parse.urljoin(final_url, og_img.strip())
+
+    # If og:image is a Google staticmap URL, record whether it centers on our place coordinate.
+    img_u = str(out.get("image_url") or "")
+    if "staticmap" in img_u.lower():
+        try:
+            sm_qs = urllib.parse.parse_qs(urllib.parse.urlsplit(img_u).query)
+            if sm_qs.get("center"):
+                pair = _parse_lat_lon_pair(sm_qs["center"][0])
+                if pair:
+                    if out.get("lat") is None:
+                        out["lat"], out["lon"] = pair
+                    out["staticmap_centered"] = True
+        except Exception:
+            pass
+
+    # Extract email from static HTML mailto links if present
+    if not out.get("email"):
+        m_mailto = re.findall(r"href=[\"']mailto:([^\"'?]+)", html_text, flags=re.I)
+        for cand in m_mailto:
+            em = _extract_email_from_text(f"mailto:{cand}")
+            if em:
+                out["email"] = em
+                break
+
+    # Best-effort extraction from Google Maps inline APP_INITIALIZATION_STATE (no JS execution)
+    if provider == "google-maps" and "APP_INITIALIZATION_STATE" in html_text:
+        m_state = re.search(r"window\.APP_INITIALIZATION_STATE\s*=\s*(\[.*?\]);", html_text, flags=re.S)
+        if m_state:
+            raw_state = m_state.group(1)
+            # Extract unescaped URLs/phones only when clearly structured
+            if not out.get("telephone"):
+                m_tel = re.search(r'"tel:(\+?[0-9][0-9\-\s()]{6,20})"', raw_state)
+                if m_tel:
+                    out["telephone"] = m_tel.group(1).strip()
+            if not out.get("website"):
+                for m_url in re.finditer(r'"(https?://[^"\\]{6,180})"', raw_state):
+                    cand_u = _unwrap_google_redirect_url(m_url.group(1))
+                    host = extract_domain(cand_u)
+                    if host and not any(skip in host for skip in _WEBSITE_SKIP_HOSTS) and not any(host.endswith(ext) for ext in ("gstatic.com", "ggpht.com", "googleapis.com")):
+                        out["website"] = cand_u
+                        break
+
+    return out
+
+
+def _find_chrome_binary() -> Optional[str]:
+    candidates = [
+        shutil.which("google-chrome"),
+        shutil.which("chromium"),
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+    ]
+    return next((c for c in candidates if c and os.path.exists(c)), None)
+
+
+def _scrape_maps_dom_with_chrome(url: str, provider: str) -> Dict[str, Any]:
+    """Best-effort JS-rendered DOM read for public Maps pages using local Chrome (bails on CAPTCHA/login)."""
+    chrome_bin = _find_chrome_binary()
+    if not chrome_bin:
+        return {}
+    try:
+        _assert_public_url(url)
+    except Exception:
+        return {}
+    try:
+        proc = subprocess.run(
+            [
+                chrome_bin,
+                "--headless=new",
+                "--disable-gpu",
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+                "--dump-dom",
+                "--virtual-time-budget=9000",
+                url,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=28,
+            errors="replace",
+        )
+        dom = proc.stdout or ""
+    except Exception:
+        return {}
+    if not dom or len(dom) < 500:
+        return {}
+
+    low = dom[:25000].lower()
+    if any(marker in low for marker in (
+        "verify you are human",
+        "g-recaptcha",
+        "cf-browser-verification",
+        "/sorry/index",
+        "unusual traffic from your computer",
+        "accounts.google.com/servicelogin",
+    )):
+        return {}
+
+    out: Dict[str, Any] = {}
+    if provider == "google-maps":
+        # Title: h1 (e.g. DUwDvf)
+        for pat in (
+            r'<h1[^>]*class="[^"]*DUwDvf[^"]*"[^>]*>(.*?)</h1>',
+            r"<h1[^>]*>(.*?)</h1>",
+        ):
+            m = re.search(pat, dom, flags=re.S | re.I)
+            if m:
+                t = _clean_maps_place_name(m.group(1))
+                if t:
+                    out["title"] = t
+                    break
+
+        # Rating (e.g. aria-label="4.5 stars")
+        m_rat = re.search(r'aria-label="(\d(?:\.\d)?)\s*stars?"', dom, flags=re.I)
+        if m_rat:
+            try:
+                rv = float(m_rat.group(1))
+                if 0 < rv <= 5.0:
+                    out["rating"] = round(rv * 2.0, 1)
+            except ValueError:
+                pass
+
+        # Place category/type (right under star rating below title)
+        for pat in (
+            r'<button[^>]*jsaction="[^"]*\.category"[^>]*>(.*?)</button>',
+            r'<button[^>]*class="[^"]*DkEaL[^"]*"[^>]*>(.*?)</button>',
+        ):
+            m = re.search(pat, dom, flags=re.S | re.I)
+            if m:
+                cat = strip_html(m.group(1)).strip()
+                if cat and 2 <= len(cat) <= 60:
+                    out["place_type"] = cat
+                    break
+
+        # About / editorial description
+        for pat in (
+            r'<div[^>]*class="[^"]*PYvSYb[^"]*"[^>]*>(.*?)</div>',
+            r'<button[^>]*data-section-id="editorial"[^>]*>(.*?)</button>',
+            r'<div[^>]*aria-label="About [^"]*"[^>]*>(.*?)</div>',
+        ):
+            m = re.search(pat, dom, flags=re.S | re.I)
+            if m:
+                desc = strip_html(m.group(1)).strip()
+                if desc and len(desc) >= 12:
+                    out["summary"] = desc
+                    break
+
+        # Address
+        m_addr = re.search(r'data-item-id="address"[^>]*aria-label="Address:\s*([^"]+)"', dom, flags=re.I)
+        if not m_addr:
+            m_addr = re.search(r'aria-label="Address:\s*([^"]+)"[^>]*data-item-id="address"', dom, flags=re.I)
+        if m_addr:
+            out["address"] = html.unescape(m_addr.group(1)).strip()
+
+        # Phone
+        m_ph = re.search(r'data-item-id="phone:tel:([^"]+)"', dom, flags=re.I)
+        if m_ph:
+            out["telephone"] = urllib.parse.unquote(m_ph.group(1)).strip()
+        else:
+            m_ph2 = re.search(r'aria-label="Phone:\s*([^"]+)"', dom, flags=re.I)
+            if m_ph2:
+                out["telephone"] = html.unescape(m_ph2.group(1)).strip()
+
+        # Website
+        for pat in (
+            r'<a[^>]*data-item-id="authority"[^>]*href="([^"]+)"',
+            r'<a[^>]*href="([^"]+)"[^>]*data-item-id="authority"',
+        ):
+            m_web = re.search(pat, dom, flags=re.I)
+            if m_web:
+                raw_w = html.unescape(m_web.group(1)).strip()
+                out["website"] = _unwrap_google_redirect_url(raw_w)
+                break
+
+        # Hours
+        m_oh = re.search(r'aria-label="(Hours:\s*[^"]+)"', dom, flags=re.I)
+        if not m_oh:
+            m_oh = re.search(r'data-item-id="oh"[^>]*aria-label="([^"]+)"', dom, flags=re.I)
+        if m_oh:
+            oh_txt = html.unescape(m_oh.group(1)).strip()
+            oh_txt = re.sub(r"^Hours:\s*", "", oh_txt, flags=re.I)
+            oh_txt = re.sub(r"\.\s*Hide open hours for the week.*$", "", oh_txt, flags=re.I)
+            oh_txt = re.sub(r"\s+", " ", oh_txt).strip()
+            if oh_txt:
+                out["opening_hours"] = oh_txt[:240]
+        else:
+            m_open = re.search(r'((?:Open|Closed)(?:\s+24 hours|\s+now)?(?:\s*⋅|\s*·)?\s*(?:Closes|Opens)\s+[0-9:\sAPMapm]+)', dom)
+            if m_open:
+                out["opening_hours"] = re.sub(r"\s+", " ", html.unescape(m_open.group(1))).strip()
+
+    else:  # apple-maps
+        m_h1 = re.search(r"<h1[^>]*>(.*?)</h1>", dom, flags=re.S | re.I)
+        if m_h1:
+            t = _clean_maps_place_name(m_h1.group(1))
+            if t:
+                out["title"] = t
+        m_rat = re.search(r'aria-label="(\d(?:\.\d)?)\s*(?:out of 5|stars?)"', dom, flags=re.I)
+        if m_rat:
+            try:
+                rv = float(m_rat.group(1))
+                if 0 < rv <= 5.0:
+                    out["rating"] = round(rv * 2.0, 1)
+            except ValueError:
+                pass
+        m_tel = re.search(r'href="tel:([^"]+)"', dom, flags=re.I)
+        if m_tel:
+            out["telephone"] = urllib.parse.unquote(m_tel.group(1)).strip()
+        m_web = re.search(r'aria-label="[^"]*Website[^"]*"[^>]*href="(https?://[^"]+)"', dom, flags=re.I)
+        if m_web:
+            out["website"] = html.unescape(m_web.group(1)).strip()
+
+    # Email from mailto anywhere in rendered DOM
+    em = _extract_email_from_text(dom)
+    if em:
+        out["email"] = em
+
+    return out
+
+
+def _ensure_map_binary() -> Optional[Path]:
+    if sys.platform != "darwin":
+        return None
+    if MAP_BIN_PATH.exists():
+        return MAP_BIN_PATH
+    if not MAP_SRC_PATH.exists():
+        return None
+    swiftc_bin = shutil.which("swiftc") or ("/usr/bin/swiftc" if os.path.exists("/usr/bin/swiftc") else None)
+    if not swiftc_bin:
+        return None
+    try:
+        MAP_BIN_PATH.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [swiftc_bin, "-O", str(MAP_SRC_PATH), "-o", str(MAP_BIN_PATH)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=60,
+        )
+        return MAP_BIN_PATH if MAP_BIN_PATH.exists() else None
+    except Exception:
+        return None
+
+
+def _lookup_mapkit_place(lat: float, lon: float, query: str = "") -> Dict[str, Any]:
+    """Query macOS native MKLocalSearch (keyless) for place name, category, phone, website, address."""
+    bin_path = _ensure_map_binary()
+    if not bin_path:
+        return {}
+    cmd = [str(bin_path), "lookup", f"{lat:.7f}", f"{lon:.7f}"]
+    if query:
+        cmd.append(query)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20)
+        raw = (proc.stdout or "").strip()
+        if not raw:
+            return {}
+        data = json.loads(raw)
+        if isinstance(data, dict) and data.get("ok"):
+            return data
+    except Exception:
+        pass
+    return {}
+
+
+def _lookup_nominatim_place(lat: float, lon: float, query: str = "") -> Dict[str, Any]:
+    """Query OpenStreetMap Nominatim (keyless, respectful UA) for place metadata & extratags."""
+    headers = {"User-Agent": WIKIMEDIA_USER_AGENT, "Accept": "application/json"}
+    out: Dict[str, Any] = {}
+    hit: Optional[Dict[str, Any]] = None
+    try:
+        rev_url = (
+            "https://nominatim.openstreetmap.org/reverse"
+            f"?format=jsonv2&lat={lat:.7f}&lon={lon:.7f}&zoom=18&extratags=1&addressdetails=1"
+        )
+        raw, _, _ = _http_fetch(rev_url, headers=headers, max_bytes=256 * 1024, max_attempts=2, timeout=8)
+        data = json.loads(raw.decode("utf-8", errors="replace"))
+        if isinstance(data, dict) and data.get("display_name"):
+            hit = data
+    except Exception:
+        pass
+
+    # If reverse result name doesn't match the requested place name, try a bounded search near (lat, lon).
+    if query:
+        q_key = normalize_title_key(query)
+        h_name = normalize_title_key(str((hit or {}).get("name") or ""))
+        if not h_name or (q_key not in h_name and h_name not in q_key):
+            try:
+                delta = 0.015
+                viewbox = f"{lon - delta:.6f},{lat + delta:.6f},{lon + delta:.6f},{lat - delta:.6f}"
+                s_url = (
+                    "https://nominatim.openstreetmap.org/search"
+                    f"?format=jsonv2&q={urllib.parse.quote(query)}&viewbox={viewbox}&bounded=1&limit=3&extratags=1&addressdetails=1"
+                )
+                raw, _, _ = _http_fetch(s_url, headers=headers, max_bytes=256 * 1024, max_attempts=2, timeout=8)
+                results = json.loads(raw.decode("utf-8", errors="replace"))
+                if isinstance(results, list) and results:
+                    hit = results[0]
+            except Exception:
+                pass
+
+    if not hit:
+        return out
+    extra = hit.get("extratags") if isinstance(hit.get("extratags"), dict) else {}
+    if hit.get("name"):
+        out["name"] = str(hit["name"]).strip()
+    if hit.get("display_name"):
+        out["address"] = str(hit["display_name"]).strip()
+    raw_type = str(hit.get("type") or "").strip()
+    if raw_type and raw_type not in {"yes", "building", "house", "residential", "road", "unclassified"}:
+        out["place_type"] = raw_type.replace("_", " ").capitalize()
+    for ph_k in ("phone", "contact:phone", "contact:mobile"):
+        if extra.get(ph_k):
+            out["telephone"] = str(extra[ph_k]).strip()
+            break
+    for w_k in ("website", "contact:website", "url"):
+        val = str(extra.get(w_k) or "").strip()
+        if val.startswith(("http://", "https://")):
+            out["website"] = val
+            break
+    for e_k in ("email", "contact:email"):
+        val = _extract_email_from_text(str(extra.get(e_k) or ""))
+        if val:
+            out["email"] = val
+            break
+    if extra.get("opening_hours"):
+        out["opening_hours"] = str(extra["opening_hours"]).strip()
+    if extra.get("description"):
+        out["summary"] = str(extra["description"]).strip()
+    return out
+
+
+def _fetch_website_place_extras(website_url: str) -> Dict[str, Any]:
+    """Fetch a place's official homepage once to extract missing email, about text, phone, or hours."""
+    if not website_url:
+        return {}
+    host = extract_domain(website_url)
+    if not host or any(skip in host for skip in _WEBSITE_SKIP_HOSTS):
+        return {}
+    out: Dict[str, Any] = {}
+    try:
+        raw, ct, final_url = _http_fetch(
+            website_url,
+            headers={
+                "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+                "Accept-Language": "en-US,en;q=0.9",
+            },
+            max_bytes=512 * 1024,
+            allow_truncate=True,
+            max_attempts=2,
+            timeout=8,
+        )
+        if "html" not in ct and ct != "":
+            return out
+        text = raw.decode("utf-8", errors="replace")
+        head_low = text[:6000].lower()
+        if any(m in head_low for m in ("cf-browser-verification", "<title>just a moment...</title>", "verify you are human", "g-recaptcha-response")):
+            return out
+        parser = _MetaParser()
+        try:
+            parser.feed(text)
+        except Exception:
+            pass
+        ld = _extract_json_ld_metadata(parser.ld_json_blocks, base_url=final_url)
+        for k in ("summary", "telephone", "email", "opening_hours", "rating", "address", "place_type"):
+            if ld.get(k) not in (None, "", []):
+                out[k] = ld[k]
+        if not out.get("email"):
+            em = _extract_email_from_text(text)
+            if em:
+                out["email"] = em
+        if not out.get("summary"):
+            desc = parser.meta.get("og:description") or parser.meta.get("description") or ""
+            desc_c = strip_html(desc).strip()
+            if desc_c and len(desc_c) >= 24:
+                out["summary"] = desc_c
+    except Exception:
+        return {}
+    return out
+
+
+def _format_place_summary(
+    *,
+    about: str = "",
+    address: str = "",
+    hours: str = "",
+    phone: str = "",
+    website: str = "",
+    email: str = "",
+) -> str:
+    """Format a place's description with contact details and opening hours cleanly at the bottom."""
+    clean_about = clean_summary(about, max_len=360) if about else ""
+    clean_addr = re.sub(r"\s+", " ", strip_html(address)).strip() if address else ""
+    details: List[str] = []
+
+    if clean_addr and (not clean_about or normalize_title_key(clean_addr[:24]) not in normalize_title_key(clean_about)):
+        if clean_about:
+            details.append(f"Address: {clean_addr}")
+        else:
+            clean_about = clean_addr
+    if hours:
+        details.append(f"Hours: {' '.join(hours.split())}")
+    if phone:
+        details.append(f"Phone: {' '.join(phone.split())}")
+    if website:
+        details.append(f"Website: {website.strip()}")
+    if email:
+        details.append(f"Email: {email.strip()}")
+
+    if clean_about and details:
+        return clean_about + "\n\n" + "\n".join(details)
+    if details:
+        return "\n".join(details)
+    return clean_about
+
+
+def try_mapkit_snapshot(
+    lat: float,
+    lon: float,
+    item_id: str,
+    *,
+    title: str = "",
+    zoom: Optional[float] = None,
+) -> Optional[Tuple[str, str]]:
+    """Render a crisp 1280x800 pinpointed Apple Maps PNG via bin/bookmarks-map (MKMapSnapshotter)."""
+    bin_path = _ensure_map_binary()
+    if not bin_path:
+        return None
+    span = _zoom_to_span_meters(zoom)
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as pf:
+        png_path = Path(pf.name)
+    try:
+        cmd = [str(bin_path), "snapshot", f"{lat:.7f}", f"{lon:.7f}", str(png_path), title[:60], f"{span:.1f}"]
+        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=28)
+        data = png_path.read_bytes()
+        if len(data) < MIN_RASTER_BYTES:
+            return None
+        return save_thumbnail_bytes(item_id, data, "image/png")
+    except Exception:
+        return None
+    finally:
+        if png_path.exists():
+            png_path.unlink()
+
+
+def _wrap_staticmap_with_pin_svg(image_bytes: bytes, content_type: str, title: str = "") -> bytes:
+    """Overlay a sharp teardrop pin at the center of a centered static map image (pure-stdlib fallback)."""
+    mime = content_type if content_type in {"image/png", "image/jpeg", "image/webp"} else "image/png"
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    lbl = html.escape((title[:36] + "…") if len(title) > 37 else title) if title else ""
+    pill_svg = ""
+    if lbl:
+        pw = max(110, min(420, len(lbl) * 10 + 30))
+        px = 640 - pw / 2
+        pill_svg = (
+            f'<rect x="{px:.1f}" y="294" width="{pw:.1f}" height="36" rx="18" fill="rgba(255,255,255,0.95)" stroke="rgba(15,23,42,0.12)" stroke-width="1"/>'
+            f'<text x="640" y="318" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="600" fill="#111827">{lbl}</text>'
+        )
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1280" height="800">'
+        f'<image href="data:{mime};base64,{b64}" x="0" y="0" width="1280" height="800" preserveAspectRatio="xMidYMid slice"/>'
+        '<ellipse cx="640" cy="400" rx="26" ry="11" fill="rgba(225,29,72,0.20)" stroke="rgba(225,29,72,0.40)" stroke-width="1.5"/>'
+        '<path d="M640 400 C635 381 618 369 618 353 A22 22 0 1 1 662 353 C662 369 645 381 640 400 Z" fill="#e11d48" stroke="#ffffff" stroke-width="3"/>'
+        '<circle cx="640" cy="353" r="8" fill="#ffffff"/>'
+        f'{pill_svg}'
+        '</svg>'
+    )
+    return svg.encode("utf-8")
+
+
+def render_place_fallback_svg(
+    title: str,
+    domain: str,
+    place_type: str = "",
+    lat: Optional[float] = None,
+    lon: Optional[float] = None,
+) -> bytes:
+    """Clean map-styled SVG fallback with a central pin icon and coordinates."""
+    safe_title = html.escape((title[:42] + "…") if len(title) > 43 else (title or "Saved Place"))
+    safe_sub = html.escape(" · ".join(p for p in (place_type, domain) if p)[:60])
+    coord_txt = f"{lat:.5f}, {lon:.5f}" if (lat is not None and lon is not None) else ""
+    coord_svg = (
+        f'<text x="640" y="576" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, monospace" font-size="18" fill="#64748b">{html.escape(coord_txt)}</text>'
+        if coord_txt
+        else ""
+    )
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1280" height="800">'
+        '<defs><pattern id="grid" width="80" height="80" patternUnits="userSpaceOnUse">'
+        '<path d="M 80 0 L 0 0 0 80" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="1.5"/></pattern></defs>'
+        '<rect width="1280" height="800" fill="#eef4f0"/>'
+        '<rect width="1280" height="800" fill="url(#grid)"/>'
+        '<path d="M-20 560 Q320 440 640 500 T1300 410" fill="none" stroke="#dbeafe" stroke-width="34" stroke-linecap="round"/>'
+        '<path d="M220 -20 Q420 260 640 400 T1060 820" fill="none" stroke="#ffffff" stroke-width="26"/>'
+        '<path d="M-20 260 Q480 320 1300 220" fill="none" stroke="#ffffff" stroke-width="18"/>'
+        '<ellipse cx="640" cy="400" rx="34" ry="14" fill="rgba(225,29,72,0.18)"/>'
+        '<path d="M640 400 C633 374 610 358 610 336 A30 30 0 1 1 670 336 C670 358 647 374 640 400 Z" fill="#e11d48" stroke="#ffffff" stroke-width="4"/>'
+        '<circle cx="640" cy="336" r="11" fill="#ffffff"/>'
+        f'<text x="640" y="492" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="38" font-weight="700" fill="#0f172a">{safe_title}</text>'
+        f'<text x="640" y="534" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="22" fill="#475569">{safe_sub}</text>'
+        f'{coord_svg}'
+        '</svg>'
+    )
+    return svg.encode("utf-8")
+
+
+def fetch_maps_preview(url: str) -> Dict[str, Any]:
+    """Fetch place metadata and pin coordinates for Google Maps or Apple Maps links."""
+    parsed = parse_maps_url(url)
+    if not parsed:
+        return {}
+    provider = parsed["provider"]
+    final_url = url
+
+    # 1. Expand shortened links (maps.app.goo.gl, goo.gl/maps, maps.apple/p/...)
+    if parsed.get("is_short"):
+        expanded = expand_maps_short_url(url)
+        if expanded and expanded != url:
+            final_url = expanded
+            reparsed = parse_maps_url(expanded)
+            if reparsed:
+                parsed = reparsed
+
+    lat: Optional[float] = parsed.get("lat")
+    lon: Optional[float] = parsed.get("lon")
+    zoom: Optional[float] = parsed.get("zoom")
+    title = parsed.get("place_name") or ""
+    address = parsed.get("address") or ""
+    place_type = ""
+    about = ""
+    phone = ""
+    website = ""
+    email = ""
+    hours = ""
+    rating: Optional[float] = None
+    ext_id = parsed.get("external_id") or ""
+    image_url = ""
+    staticmap_centered = False
+
+    def _merge(src: Dict[str, Any], *, prefer: bool = False) -> None:
+        nonlocal lat, lon, title, address, place_type, about, phone, website, email, hours, rating, image_url, staticmap_centered
+        if src.get("lat") is not None and src.get("lon") is not None and (prefer or lat is None):
+            lat = float(src["lat"])
+            lon = float(src["lon"])
+        for val, cur_name in (
+            (src.get("title") or src.get("name"), "title"),
+            (src.get("address"), "address"),
+            (src.get("place_type") or src.get("category"), "place_type"),
+            (src.get("summary") or src.get("about"), "about"),
+            (src.get("telephone") or src.get("phone"), "phone"),
+            (src.get("website"), "website"),
+            (src.get("email"), "email"),
+            (src.get("opening_hours") or src.get("hours"), "hours"),
+            (src.get("image_url"), "image_url"),
+        ):
+            s = str(val or "").strip()
+            if not s:
+                continue
+            if cur_name == "title" and (prefer or not title):
+                cleaned_t = _clean_maps_place_name(s)
+                if cleaned_t:
+                    title = cleaned_t
+            elif cur_name == "address" and (prefer or not address):
+                address = s
+            elif cur_name == "place_type" and (prefer or not place_type):
+                place_type = s
+            elif cur_name == "about" and (prefer or not about):
+                about = s
+            elif cur_name == "phone" and (prefer or not phone):
+                phone = s
+            elif cur_name == "website" and (prefer or not website):
+                website = _unwrap_google_redirect_url(s)
+            elif cur_name == "email" and (prefer or not email):
+                email = s
+            elif cur_name == "hours" and (prefer or not hours):
+                hours = s
+            elif cur_name == "image_url" and (prefer or not image_url):
+                image_url = s
+        if src.get("rating") is not None and (prefer or rating is None):
+            try:
+                rv = float(src["rating"])
+                if 0 < rv <= 10.0:
+                    rating = round(rv, 1)
+            except (TypeError, ValueError):
+                pass
+        if src.get("staticmap_centered"):
+            staticmap_centered = True
+
+    # 2. Static HTML fetch (fast, extracts og:*, JSON-LD, APP_INITIALIZATION_STATE, staticmap URL)
+    try:
+        raw, ct, fetched_final = _http_fetch(
+            final_url,
+            headers={
+                "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
+                "Accept-Language": "en-US,en;q=0.9",
+            },
+            max_bytes=2 * 1024 * 1024,
+            allow_truncate=True,
+            max_attempts=3,
+            timeout=10,
+        )
+        if fetched_final and fetched_final != final_url:
+            final_url = fetched_final
+            reparsed2 = parse_maps_url(fetched_final)
+            if reparsed2:
+                if lat is None and reparsed2.get("lat") is not None:
+                    lat, lon = reparsed2["lat"], reparsed2["lon"]
+                if zoom is None and reparsed2.get("zoom") is not None:
+                    zoom = reparsed2["zoom"]
+                if not title and reparsed2.get("place_name"):
+                    title = reparsed2["place_name"]
+                if not ext_id and reparsed2.get("external_id"):
+                    ext_id = reparsed2["external_id"]
+        if "html" in ct or ct == "":
+            html_meta = _extract_place_details_from_html(raw.decode("utf-8", errors="replace"), final_url, provider)
+            _merge(html_meta)
+    except Exception:
+        pass
+
+    # 3. Headless Chrome DOM read for JS-rendered place details (only if key details still missing)
+    if not (rating is not None and place_type and phone and website and hours):
+        dom_meta = _scrape_maps_dom_with_chrome(final_url, provider)
+        if dom_meta:
+            _merge(dom_meta)
+
+    # 4. Native macOS MKLocalSearch enrichment (great for Apple Maps & missing Google Maps phone/website/type)
+    if lat is not None and lon is not None and not (title and place_type and phone and website and address):
+        mk_meta = _lookup_mapkit_place(lat, lon, query=title)
+        if mk_meta:
+            # Prefer MKLocalSearch coordinates ONLY when URL didn't supply a tight pin
+            _merge(mk_meta, prefer=False)
+
+    # 5. OpenStreetMap Nominatim enrichment (keyless fallback for hours/email/description/type/phone/website)
+    if lat is not None and lon is not None and not (place_type and phone and website and email and hours and about):
+        nom_meta = _lookup_nominatim_place(lat, lon, query=title)
+        if nom_meta:
+            _merge(nom_meta)
+
+    # 6. Official website homepage lookup for missing email / about / hours / phone
+    if website and (not email or not about or not hours or not phone):
+        web_meta = _fetch_website_place_extras(website)
+        if web_meta:
+            _merge(web_meta)
+
+    result: Dict[str, Any] = {
+        "source": provider,
+        "preserve_summary": True,
+    }
+    if title:
+        result["title"] = title
+    if place_type:
+        result["meta"] = place_type
+        tag_val = normalize_tag_value(place_type)
+        if tag_val:
+            result["tags"] = [tag_val]
+    if rating is not None:
+        result["rating"] = rating
+    formatted_summary = _format_place_summary(
+        about=about,
+        address=address,
+        hours=hours,
+        phone=phone,
+        website=website,
+        email=email,
+    )
+    if formatted_summary:
+        result["summary"] = formatted_summary
+    if ext_id:
+        result["external_id"] = ext_id
+    if lat is not None and lon is not None:
+        result["lat"] = lat
+        result["lon"] = lon
+    if zoom is not None:
+        result["zoom"] = zoom
+    if image_url:
+        result["image_url"] = image_url
+    if staticmap_centered:
+        result["staticmap_centered"] = True
+    return result
+
+
 def fetch_page_preview(url: str) -> Dict[str, Any]:
     result: Dict[str, Any] = {}
     yt_id = extract_youtube_id(url)
@@ -3573,6 +4767,11 @@ def fetch_page_preview(url: str) -> Dict[str, Any]:
         rd_preview = fetch_reddit_preview(url)
         if rd_preview:
             return rd_preview
+
+    if is_maps_url(url):
+        maps_preview = fetch_maps_preview(url)
+        if maps_preview:
+            return maps_preview
 
     if host in {"x.com", "twitter.com"} and "/status/" in (urllib.parse.urlsplit(url).path or ""):
         tw_preview = _fetch_oembed_preview(
@@ -5952,6 +7151,40 @@ def resolve_thumbnail(
                     enriched[field] = preview[field]
             if preview.get("title"):
                 enriched["page_title"] = preview["title"]
+            if preview.get("preserve_summary"):
+                enriched["preserve_summary"] = True
+            # Pinpointed map preview for Google Maps / Apple Maps items
+            if preview.get("source") in {"google-maps", "apple-maps"}:
+                map_title = preview.get("title") or (title if normalize_title_key(title) != normalize_title_key(_title_from_url_fallback(url)) else "")
+                p_lat = preview.get("lat")
+                p_lon = preview.get("lon")
+                p_zoom = preview.get("zoom")
+                if p_lat is not None and p_lon is not None:
+                    shot = try_mapkit_snapshot(float(p_lat), float(p_lon), item_id, title=map_title, zoom=p_zoom)
+                    if shot:
+                        rel, aspect = shot
+                        return rel, "preview", str(preview["source"]), aspect, enriched
+                img_url_map = preview.get("image_url") or ""
+                if img_url_map and preview.get("staticmap_centered"):
+                    try:
+                        sm_raw, sm_ct, _ = _http_fetch(img_url_map, headers={"Referer": url}, max_bytes=MAX_IMAGE_BYTES)
+                        if len(sm_raw) >= MIN_RASTER_BYTES:
+                            pin_svg = _wrap_staticmap_with_pin_svg(sm_raw, sm_ct, title=map_title)
+                            rel, aspect = save_thumbnail_bytes(item_id, pin_svg, "image/svg+xml")
+                            return rel, "preview", str(preview["source"]), aspect, enriched
+                    except Exception:
+                        pass
+                if p_lat is not None and p_lon is not None and not _has_real_existing_thumbnail(existing_thumbnail):
+                    svg = render_place_fallback_svg(
+                        map_title or title,
+                        extract_domain(url),
+                        place_type=str(preview.get("meta") or meta or ""),
+                        lat=float(p_lat),
+                        lon=float(p_lon),
+                    )
+                    rel, aspect = save_thumbnail_bytes(item_id, svg, "image/svg+xml")
+                    warnings.append("Saved pinpointed SVG map fallback; native MapKit snapshot unavailable.")
+                    return rel, "preview", "fallback-svg", aspect, enriched
             img_url = preview.get("image_url") or ""
             if img_url:
                 try:
@@ -6448,7 +7681,7 @@ def cmd_add(args: argparse.Namespace) -> int:
     added_ts = parse_flexible_date(getattr(args, "added_at", None) or getattr(args, "date", None)) if (getattr(args, "added_at", None) or getattr(args, "date", None)) else ts
     status_ts = parse_flexible_date(getattr(args, "status_date", None) or getattr(args, "date", None)) if (getattr(args, "status_date", None) or getattr(args, "date", None)) else added_ts
     raw_summary = (args.summary or enriched.get("summary") or "").strip()
-    final_summary = raw_summary if args.summary else clean_summary(raw_summary, max_len=320)
+    final_summary = raw_summary if (args.summary or enriched.get("preserve_summary")) else clean_summary(raw_summary, max_len=320)
     init_hist: List[Dict[str, str]] = [{"status": status, "at": status_ts}]
     if getattr(args, "status_note", None):
         init_hist[0]["note"] = str(args.status_note).strip()
@@ -6615,6 +7848,10 @@ def cmd_edit(args: argparse.Namespace) -> int:
 
     if args.type is not None:
         _set("type", normalize_type(args.type, match.get("folder")))
+        if match.get("type") == "place" and match.get("status") == "rented":
+            sync_status_history(match)
+            if "status" not in changed:
+                changed.append("status")
 
     if args.folder is not None:
         new_folder, f_warnings = normalize_folder(args.folder, match["type"], allow_new_root=args.allow_new_root)
@@ -7102,7 +8339,7 @@ def cmd_refresh(args: argparse.Namespace) -> int:
                         continue
                     if preview.get(field) not in (None, ""):
                         val = preview[field]
-                        if field == "summary":
+                        if field == "summary" and not preview.get("preserve_summary"):
                             val = clean_summary(str(val), max_len=320)
                         _apply_change(field, val)
                 if preview.get("tags"):
@@ -7116,9 +8353,39 @@ def cmd_refresh(args: argparse.Namespace) -> int:
                     if merged_tags != list(it.get("tags") or []):
                         _apply_change("tags", merged_tags)
                 if want_thumb and not args.dry_run:
-                    img_url = preview.get("image_url") or ""
                     got_thumb = False
-                    if img_url:
+                    if preview.get("source") in {"google-maps", "apple-maps"}:
+                        map_title = preview.get("title") or it.get("title") or ""
+                        p_lat = preview.get("lat")
+                        p_lon = preview.get("lon")
+                        p_zoom = preview.get("zoom")
+                        if p_lat is not None and p_lon is not None:
+                            shot = try_mapkit_snapshot(float(p_lat), float(p_lon), it["id"], title=map_title, zoom=p_zoom)
+                            if shot:
+                                rel, aspect = shot
+                                if it.get("thumbnail") != rel or it.get("thumbnail_source") != str(preview["source"]):
+                                    changes["thumbnail"] = {"from": it.get("thumbnail"), "to": rel}
+                                it["thumbnail"] = rel
+                                it["thumbnail_kind"] = "preview"
+                                it["thumbnail_source"] = str(preview["source"])
+                                it["aspect"] = aspect
+                                got_thumb = True
+                        if not got_thumb and preview.get("image_url") and preview.get("staticmap_centered"):
+                            try:
+                                sm_raw, sm_ct, _ = _http_fetch(preview["image_url"], headers={"Referer": it["url"]}, max_bytes=MAX_IMAGE_BYTES)
+                                if len(sm_raw) >= MIN_RASTER_BYTES:
+                                    pin_svg = _wrap_staticmap_with_pin_svg(sm_raw, sm_ct, title=map_title)
+                                    rel, aspect = save_thumbnail_bytes(it["id"], pin_svg, "image/svg+xml")
+                                    changes["thumbnail"] = {"from": it.get("thumbnail"), "to": rel}
+                                    it["thumbnail"] = rel
+                                    it["thumbnail_kind"] = "preview"
+                                    it["thumbnail_source"] = str(preview["source"])
+                                    it["aspect"] = aspect
+                                    got_thumb = True
+                            except Exception:
+                                pass
+                    img_url = preview.get("image_url") or ""
+                    if not got_thumb and img_url:
                         try:
                             rel, aspect = download_and_save_thumbnail(it["id"], img_url, referer=it["url"])
                             if it.get("thumbnail") != rel or it.get("thumbnail_source") != str(preview.get("source") or "og-preview"):

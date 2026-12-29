@@ -1147,6 +1147,166 @@ class ManageV2Tests(unittest.TestCase):
         self.assertFalse(handler._is_allowed_relpath("/assets/thumbnails/.trash/../secret.txt"))
         self.assertFalse(handler._is_allowed_relpath("/.trash/sample.jpg"))
 
+    def test_place_type_folders_links_and_status_rules(self):
+        self.assertEqual(manage.normalize_type("place"), "place")
+        self.assertEqual(manage.normalize_type("restaurant"), "place")
+        self.assertEqual(manage.normalize_type(None, "Places/Cafes"), "place")
+        self.assertEqual(manage.normalize_folder("places/bengaluru", "place")[0], "Places/Bengaluru")
+        self.assertEqual(manage.normalize_folder(None, "place")[0], "Places")
+
+        # Status verbs
+        self.assertEqual(manage.status_label_for_type("wishlisted", "place"), "To Visit")
+        self.assertEqual(manage.status_label_for_type("in-progress", "place"), "Visiting")
+        self.assertEqual(manage.status_label_for_type("complete", "place"), "Visited")
+        self.assertEqual(manage.status_label_for_type("bookmarked", "place"), "Bookmarked")
+        self.assertEqual(manage.status_label_for_type("booked", "place"), "Booked")
+        self.assertEqual(manage.status_label_for_type("rented", "place"), "Booked")
+
+        # Aliases & normalization rules for places
+        self.assertEqual(manage.normalize_status("to visit", "Places", "place"), "wishlisted")
+        self.assertEqual(manage.normalize_status("visiting", "Places", "place"), "in-progress")
+        self.assertEqual(manage.normalize_status("visited", "Places", "place"), "complete")
+        self.assertEqual(manage.normalize_status("booked", "Places", "place"), "booked")
+        self.assertEqual(manage.normalize_status("rented", "Places", "place"), "booked")
+        with self.assertRaises(manage.CatalogError):
+            manage.normalize_status("bought", "Places", "place")
+
+        # Sync history converts rented -> booked for places
+        item = {"type": "place", "status": "rented", "status_history": [{"status": "rented", "at": "2026-12-01T12:00:00+05:30"}]}
+        manage.sync_status_history(item)
+        self.assertEqual(item["status"], "booked")
+        self.assertEqual(item["status_history"][-1]["status"], "booked")
+
+        # URL type inference & link labels
+        g_url = "https://www.google.co.in/maps/place/Third+Wave+Coffee/@12.9716,77.5946,17z/data=!3d12.9751!4d77.6050"
+        a_url = "https://maps.apple.com/place?auid=123456&ll=12.9751,77.6050&name=Third+Wave+Coffee"
+        self.assertEqual(manage._infer_type_from_url(g_url), "place")
+        self.assertEqual(manage._infer_type_from_url("https://maps.app.goo.gl/abc123"), "place")
+        self.assertEqual(manage._infer_type_from_url(a_url), "place")
+        self.assertEqual(manage._infer_type_from_url("https://maps.apple/p/XYZ"), "place")
+        self.assertEqual(manage.derive_link_label(g_url), "google maps")
+        self.assertEqual(manage.derive_link_label("https://maps.app.goo.gl/abc123"), "google maps")
+        self.assertEqual(manage.derive_link_label(a_url), "apple maps")
+
+    def test_parse_maps_urls_prefers_exact_pin(self):
+        # Google Maps URL where @lat,lon camera center differs from !3d!4d pin
+        g_url = (
+            "https://www.google.com/maps/place/Blue+Tokai+Coffee/@12.9700,77.6000,17z/"
+            "data=!3m1!4b1!4m6!3m5!1s0x3bae1670c9b44e6d:0xf8dfc3e8517e4fe0!8m2!3d12.9752!4d77.6048!16s"
+        )
+        gp = manage.parse_maps_url(g_url)
+        self.assertIsNotNone(gp)
+        assert gp is not None
+        self.assertEqual(gp["provider"], "google-maps")
+        self.assertEqual(gp["place_name"], "Blue Tokai Coffee")
+        self.assertAlmostEqual(gp["lat"], 12.9752, places=4)
+        self.assertAlmostEqual(gp["lon"], 77.6048, places=4)
+        self.assertEqual(gp["zoom"], 17.0)
+        self.assertEqual(gp["external_id"], "gmaps:ftid:0x3bae1670c9b44e6d:0xf8dfc3e8517e4fe0")
+
+        # Short Google Maps link
+        gs = manage.parse_maps_url("https://maps.app.goo.gl/TestShort")
+        self.assertTrue(gs["is_short"])
+        self.assertEqual(gs["provider"], "google-maps")
+
+        # Apple Maps URL
+        a_url = "https://maps.apple.com/?ll=12.9719,77.6412&q=MTR+Cafe&address=14+Lalbagh+Rd&auid=98765&z=16"
+        ap = manage.parse_maps_url(a_url)
+        self.assertIsNotNone(ap)
+        assert ap is not None
+        self.assertEqual(ap["provider"], "apple-maps")
+        self.assertEqual(ap["place_name"], "MTR Cafe")
+        self.assertAlmostEqual(ap["lat"], 12.9719, places=4)
+        self.assertAlmostEqual(ap["lon"], 77.6412, places=4)
+        self.assertEqual(ap["address"], "14 Lalbagh Rd")
+        self.assertEqual(ap["zoom"], 16.0)
+        self.assertEqual(ap["external_id"], "amaps:auid:98765")
+
+    def test_place_html_summary_email_and_pin_preview_fallback(self):
+        html_doc = """
+        <html><head>
+        <meta property="og:title" content="Test Roasters - Google Maps">
+        <meta property="og:description" content="★★★★★ · Coffee shop · Indiranagar">
+        <meta property="og:image" content="https://maps.google.com/maps/api/staticmap?center=12.9752,77.6048&amp;zoom=17&amp;size=900x900">
+        <script type="application/ld+json">{
+          "@context": "https://schema.org",
+          "@type": "CafeOrCoffeeShop",
+          "name": "Test Roasters",
+          "description": "Specialty pour-over coffee and sourdough baked fresh every morning.",
+          "telephone": "+91 80 4123 4567",
+          "email": "hello@testroasters.in",
+          "url": "https://testroasters.in",
+          "address": {"streetAddress": "12 Church St", "addressLocality": "Bengaluru"},
+          "aggregateRating": {"ratingValue": 4.6, "bestRating": 5},
+          "openingHours": "Mo-Su 08:00-22:00"
+        }</script>
+        </head><body></body></html>
+        """
+        meta = manage._extract_place_details_from_html(html_doc, "https://www.google.com/maps/place/Test+Roasters/@12.9752,77.6048,17z", "google-maps")
+        self.assertEqual(meta["title"], "Test Roasters")
+        self.assertEqual(meta["rating"], 9.2)
+        self.assertEqual(meta["telephone"], "+91 80 4123 4567")
+        self.assertEqual(meta["email"], "hello@testroasters.in")
+        self.assertEqual(meta["website"], "https://testroasters.in")
+        self.assertEqual(meta["opening_hours"], "Mo-Su 08:00-22:00")
+        self.assertTrue(meta["staticmap_centered"])
+
+        summary = manage._format_place_summary(
+            about=meta["summary"],
+            address=meta["address"],
+            hours=meta["opening_hours"],
+            phone=meta["telephone"],
+            website=meta["website"],
+            email=meta["email"],
+        )
+        self.assertIn("Specialty pour-over coffee", summary)
+        self.assertIn("\n\nAddress: 12 Church St, Bengaluru", summary)
+        self.assertIn("\nHours: Mo-Su 08:00-22:00", summary)
+        self.assertIn("\nPhone: +91 80 4123 4567", summary)
+        self.assertIn("\nWebsite: https://testroasters.in", summary)
+        self.assertIn("\nEmail: hello@testroasters.in", summary)
+
+        # Email extraction skips junk assets/domains
+        self.assertEqual(manage._extract_email_from_text("hero@2x.png noreply@foo.in a@example.com mailto:hi@cafe.co.in"), "hi@cafe.co.in")
+
+        # Centered staticmap pin SVG fallback draws a pin marker
+        pinned_svg = manage._wrap_staticmap_with_pin_svg(b"\x89PNG\r\n\x1a\n" + b"0" * 600, "image/png", title="Test Roasters")
+        svg_text = pinned_svg.decode("utf-8")
+        self.assertIn("<image href=\"data:image/png;base64,", svg_text)
+        self.assertIn("Test Roasters", svg_text)
+        self.assertIn("#e11d48", svg_text)
+
+        # cmd_add preserves multiline summary & uses pinpointed preview fallback when MapKit is mocked off
+        fake_preview = {
+            "source": "google-maps",
+            "title": "Test Roasters",
+            "meta": "Coffee shop",
+            "rating": 9.2,
+            "summary": summary,
+            "preserve_summary": True,
+            "tags": ["coffee-shop"],
+            "lat": 12.9752,
+            "lon": 77.6048,
+            "zoom": 17.0,
+        }
+        with mock.patch.object(manage, "fetch_maps_preview", return_value=fake_preview), \
+             mock.patch.object(manage, "try_mapkit_snapshot", return_value=None):
+            code, res = manage.run_cli_capture([
+                "add",
+                "--url", "https://www.google.com/maps/place/Test+Roasters/@12.9752,77.6048,17z",
+                "--status", "rented",
+            ])
+        self.assertEqual(code, 0, res)
+        item = manage.load_catalog()["items"][0]
+        self.assertEqual(item["type"], "place")
+        self.assertEqual(item["folder"], "Places")
+        self.assertEqual(item["status"], "booked")  # rented -> booked for places
+        self.assertEqual(item["meta"], "Coffee shop")
+        self.assertEqual(item["rating"], 9.2)
+        self.assertIn("\nPhone: +91 80 4123 4567", item["summary"])
+        self.assertIn("\nEmail: hello@testroasters.in", item["summary"])
+        self.assertTrue(manage.resolve_storage_path(item["thumbnail"]).exists())
+
 
 if __name__ == "__main__":
     unittest.main()

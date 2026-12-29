@@ -2627,6 +2627,17 @@ body.has-dragging .f-card--ghost {
   font-size: 13.8px;
   line-height: 1.62;
   color: var(--ink-2);
+  white-space: pre-line;
+}
+
+.modal-summary a {
+  color: var(--brand);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--brand) 35%, transparent);
+}
+
+.modal-summary a:hover {
+  border-bottom-color: var(--brand);
 }
 
 .modal-notes {
