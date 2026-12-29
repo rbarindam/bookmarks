@@ -1683,10 +1683,7 @@
       e.preventDefault();
       el.classList.remove("drop-target");
       const { ids, folders } = parseDraggedPayload(e);
-      state.draggingIds = [];
-      state.draggingFolders = [];
-      els.statusBar.classList.remove("drag-active");
-      document.body.classList.remove("has-dragging");
+      onItemDragEnd();
       if (ids.length > 0 || folders.length > 0) {
         const hasTrashed = ids.some((id) => isTrashed(state.items.find((it) => it.id === id)))
           || (inTrashView() && folders.length > 0);
@@ -1918,10 +1915,7 @@
           e.preventDefault();
           row.classList.remove("drop-target");
           const { ids, folders } = parseDraggedPayload(e);
-          state.draggingIds = [];
-          state.draggingFolders = [];
-          els.statusBar.classList.remove("drag-active");
-          document.body.classList.remove("has-dragging");
+          onItemDragEnd();
           if (ids.length > 0 || folders.length > 0) await bulkRestoreItems(ids, folders, null);
         });
       }
@@ -1957,9 +1951,7 @@
         e.preventDefault();
         privRow.classList.remove("drop-target");
         const ids = parseDraggedIds(e);
-        state.draggingIds = [];
-        els.statusBar.classList.remove("drag-active");
-        document.body.classList.remove("has-dragging");
+        onItemDragEnd();
         if (ids.length === 0) return;
         const makePrivate = state.hidePrivate;
         const results = await Promise.all(
@@ -2007,10 +1999,7 @@
         e.preventDefault();
         trashRow.classList.remove("drop-target");
         const { ids, folders } = parseDraggedPayload(e);
-        state.draggingIds = [];
-        state.draggingFolders = [];
-        els.statusBar.classList.remove("drag-active");
-        document.body.classList.remove("has-dragging");
+        onItemDragEnd();
         if (ids.length > 0 || folders.length > 0) await bulkTrashItems(ids, folders);
       });
     }
@@ -2318,11 +2307,8 @@
         onDrop: (e) => {
           if (isTrash) return;
           e.preventDefault();
-          pill.classList.remove("drop-target");
-          els.statusBar.classList.remove("drag-active");
-          document.body.classList.remove("has-dragging");
           const ids = parseDraggedIds(e);
-          state.draggingIds = [];
+          onItemDragEnd();
           bulkSetStatus(ids, key, label);
         },
       }, [
@@ -2637,10 +2623,7 @@
       e.preventDefault();
       tile.classList.remove("drop-target");
       const { ids, folders } = parseDraggedPayload(e);
-      state.draggingIds = [];
-      state.draggingFolders = [];
-      els.statusBar.classList.remove("drag-active");
-      document.body.classList.remove("has-dragging");
+      onItemDragEnd();
       if (ids.length > 0 || folders.length > 0) openNewFolderMoveModal(ids, folders);
     });
     return tile;
