@@ -5,12 +5,10 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="refinement in fetch, and ui">
+    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="folder view refinement">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/app.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/manage.py" beforeDir="false" afterPath="$PROJECT_DIR$/manage.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/styles.css" beforeDir="false" afterPath="$PROJECT_DIR$/styles.css" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/tests/test_manage.py" beforeDir="false" afterPath="$PROJECT_DIR$/tests/test_manage.py" afterDir="false" />
     </list>
     <list id="008980b1-a976-431f-943c-2e0800df47b6" name="Project Locals" comment="" />
     <option name="SHOW_DIALOG" value="false" />
@@ -478,14 +476,21 @@
       <option name="project" value="LOCAL" />
       <updated>1798477504623</updated>
     </task>
-    <option name="localTasksCounter" value="40" />
+    <task id="LOCAL-00040" summary="refinement in fetch, and ui">
+      <option name="closed" value="true" />
+      <created>1798480757160</created>
+      <option name="number" value="00040" />
+      <option name="presentableId" value="LOCAL-00040" />
+      <option name="project" value="LOCAL" />
+      <updated>1798480757160</updated>
+    </task>
+    <option name="localTasksCounter" value="41" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
     <option name="version" value="3" />
   </component>
   <component name="VcsManagerConfiguration">
-    <MESSAGE value="standalone app, using on-device model. no sensitive stuff though." />
     <MESSAGE value="refinements, usage of multiple models," />
     <MESSAGE value="app upgrades," />
     <MESSAGE value="app upgrades" />
@@ -510,6 +515,7 @@
     <MESSAGE value="rehaul,intro update" />
     <MESSAGE value="card design update," />
     <MESSAGE value="refinement," />
-    <option name="LAST_COMMIT_MESSAGE" value="refinement," />
+    <MESSAGE value="refinement in fetch, and ui" />
+    <option name="LAST_COMMIT_MESSAGE" value="refinement in fetch, and ui" />
   </component>
 </project>

@@ -294,9 +294,33 @@ a {
   padding: 6px 9px 6px 6px;
 }
 
+.sb-children {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 6px 18px;
+  padding-left: 10px;
+  border-left: 1.5px solid var(--line-strong);
+}
+
 .sb-row.is-child {
-  padding: 5px 9px 5px 34px;
+  padding: 5px 9px 5px 8px;
   font-size: 12px;
+  gap: 7px;
+  border-radius: 8px;
+}
+
+.sb-sub-ico {
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--ink-3);
+}
+
+.sb-row.is-child.active .sb-sub-ico {
+  color: var(--active-ink);
 }
 
 .sb-row:hover {
@@ -367,12 +391,10 @@ a {
 }
 
 .sb-row.active .sb-cnt {
-  background: var(--active-badge);
   color: var(--active-ink);
 }
 
 .sb-row.is-private-shown .sb-cnt {
-  background: color-mix(in srgb, var(--brand) 18%, transparent);
   color: var(--brand);
 }
 
@@ -1329,7 +1351,9 @@ textarea::placeholder {
 }
 
 .f-card {
-  flex: 0 0 180px;
+  flex: 0 0 auto;
+  min-width: 180px;
+  max-width: 100%;
   border: none;
   border-radius: 12px;
   background: var(--surface);
@@ -1341,7 +1365,6 @@ textarea::placeholder {
   cursor: pointer;
   text-align: left;
   transition: transform 130ms ease, box-shadow 130ms ease, background 120ms ease;
-  min-width: 0;
 }
 
 .f-card:hover {
@@ -1379,12 +1402,14 @@ textarea::placeholder {
   font-weight: 600;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 .f-card-chev {
   color: var(--ink-3);
   opacity: 0.7;
   font-size: 14px;
+  flex-shrink: 0;
 }
 
 /* =========================================================
@@ -2944,6 +2969,32 @@ body.has-dragging .fab-trash {
 }
 .form-field textarea { min-height: 76px; resize: vertical; line-height: 1.5; }
 .form-field input:focus, .form-field select:focus, .form-field textarea:focus { border-color: var(--brand); }
+.folder-char-count {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-3);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.folder-char-count.is-over {
+  color: var(--danger);
+  font-weight: 600;
+}
+@keyframes folderLimitBlink {
+  0% { color: var(--danger); }
+  25% { color: var(--ink-3); }
+  45% { color: var(--danger); }
+  100% { color: var(--ink-3); }
+}
+.folder-char-count.is-blink {
+  animation: folderLimitBlink 650ms ease-out;
+  font-weight: 600;
+}
+.form-field input.is-invalid,
+.form-field input.is-invalid:focus {
+  border-color: var(--danger);
+}
 
 /* Thumbnail editor */
 .thumb-editor {

@@ -1372,7 +1372,7 @@
       attachFolderDropHandlers(row, root);
       els.sbFolders.appendChild(row);
 
-      // Show direct child subfolders indented when viewing this root
+      // Show direct child subfolders nested with a tree guide under this root
       if (activeRoot === root) {
         const subMap = new Map();
         for (const it of base) {
@@ -1383,18 +1383,25 @@
           subMap.set(childPath, (subMap.get(childPath) || 0) + 1);
         }
         const subPaths = Array.from(subMap.keys()).sort();
-        for (const sp of subPaths) {
-          const childName = sp.split("/").pop();
-          const subRow = h("button", {
-            type: "button",
-            className: `sb-row is-child${state.folder === sp ? " active" : ""}`,
-            onClick: () => selectFolder(sp),
-          }, [
-            h("span", { className: "sb-lbl" }, childName),
-            h("span", { className: "sb-cnt" }, String(subMap.get(sp))),
-          ]);
-          attachFolderDropHandlers(subRow, sp);
-          els.sbFolders.appendChild(subRow);
+        if (subPaths.length > 0) {
+          const childrenWrap = h("div", { className: "sb-children" }, []);
+          for (const sp of subPaths) {
+            const childName = sp.split("/").pop();
+            const subRow = h("button", {
+              type: "button",
+              className: `sb-row is-child${state.folder === sp ? " active" : ""}`,
+              onClick: () => selectFolder(sp),
+            }, [
+              h("span", { className: "sb-sub-ico" }, [
+                svgIcon(["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"], 12, "none", 1.75),
+              ]),
+              h("span", { className: "sb-lbl" }, childName),
+              h("span", { className: "sb-cnt" }, String(subMap.get(sp))),
+            ]);
+            attachFolderDropHandlers(subRow, sp);
+            childrenWrap.appendChild(subRow);
+          }
+          els.sbFolders.appendChild(childrenWrap);
         }
       }
     }
@@ -3552,6 +3559,102 @@
     return { el, getValue: () => currentValue };
   }
 
+  const FOLDER_SEGMENT_MAX = 30;
+
+  function getFolderSegmentAtCursor(value, cursorPos) {
+    const str = String(value || "");
+    const pos = Math.max(0, Math.min(str.length, typeof cursorPos === "number" ? cursorPos : str.length));
+    const segStart = str.lastIndexOf("/", pos - 1) + 1;
+    const nextSlash = str.indexOf("/", pos);
+    const segEnd = nextSlash === -1 ? str.length : nextSlash;
+    const segment = str.slice(segStart, segEnd).trim();
+    return { segment, length: segment.length };
+  }
+
+  function findOverlongFolderSegment(value, allowedExisting = null) {
+    const parts = String(value || "").split("/").map((p) => p.trim()).filter(Boolean);
+    for (const part of parts) {
+      if (part.length > FOLDER_SEGMENT_MAX && !(allowedExisting && allowedExisting.has(part))) {
+        return part;
+      }
+    }
+    return null;
+  }
+
+  let _beepAudioCtx = null;
+  function playLimitBeep() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!_beepAudioCtx) _beepAudioCtx = new AudioCtx();
+      if (_beepAudioCtx.state === "suspended") _beepAudioCtx.resume().catch(() => {});
+      const now = _beepAudioCtx.currentTime;
+      for (let i = 0; i < 2; i++) {
+        const osc = _beepAudioCtx.createOscillator();
+        const gain = _beepAudioCtx.createGain();
+        const start = now + i * 0.085;
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(i === 0 ? 540 : 420, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.07, start + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.075);
+        osc.connect(gain);
+        gain.connect(_beepAudioCtx.destination);
+        osc.start(start);
+        osc.stop(start + 0.08);
+      }
+    } catch {}
+  }
+
+  function createFolderCounter(input, allowedExisting = null) {
+    const counterEl = h("div", { className: "folder-char-count", "aria-live": "polite" }, `0 / ${FOLDER_SEGMENT_MAX}`);
+    const update = () => {
+      const { length } = getFolderSegmentAtCursor(input.value, input.selectionStart);
+      counterEl.textContent = `${length} / ${FOLDER_SEGMENT_MAX}`;
+      counterEl.classList.toggle("is-over", length > FOLDER_SEGMENT_MAX);
+      if (input.classList.contains("is-invalid") && !findOverlongFolderSegment(input.value, allowedExisting)) {
+        input.classList.remove("is-invalid");
+      }
+    };
+    const triggerLimitFeedback = () => {
+      playLimitBeep();
+      counterEl.classList.remove("is-blink");
+      void counterEl.offsetWidth;
+      counterEl.classList.add("is-blink");
+    };
+    counterEl.addEventListener("animationend", () => counterEl.classList.remove("is-blink"));
+    input.addEventListener("beforeinput", (e) => {
+      if (e.inputType !== "insertText" && e.inputType !== "insertCompositionText") return;
+      const inserted = e.data || "";
+      if (!inserted || inserted === "/") return;
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? start;
+      const next = input.value.slice(0, start) + inserted + input.value.slice(end);
+      if (findOverlongFolderSegment(next, allowedExisting)) {
+        e.preventDefault();
+        triggerLimitFeedback();
+      }
+    });
+    input.addEventListener("paste", (e) => {
+      const text = e.clipboardData?.getData("text") || "";
+      if (!text) return;
+      const start = input.selectionStart ?? input.value.length;
+      const end = input.selectionEnd ?? start;
+      const next = input.value.slice(0, start) + text + input.value.slice(end);
+      const overlong = findOverlongFolderSegment(next, allowedExisting);
+      if (overlong) {
+        e.preventDefault();
+        triggerLimitFeedback();
+        showToast(`Folder name "${overlong}" exceeds ${FOLDER_SEGMENT_MAX} characters (${overlong.length}/${FOLDER_SEGMENT_MAX})`, true);
+      }
+    });
+    for (const evt of ["input", "keyup", "click", "mouseup", "select", "focus"]) {
+      input.addEventListener(evt, update);
+    }
+    update();
+    return counterEl;
+  }
+
   function renderModalEditForm(item) {
     els.modalCard.classList.remove("is-wide-view");
     els.modalBody.className = "modal-body layout-wide";
@@ -3560,6 +3663,8 @@
 
     const titleIn = h("input", { type: "text", value: item.title || "", required: true });
     const folderIn = h("input", { type: "text", value: item.folder || "" });
+    const origFolderSegments = new Set(String(item.folder || "").split("/").map((p) => p.trim()).filter(Boolean));
+    const folderCounter = createFolderCounter(folderIn, origFolderSegments);
     const urlIn = h("input", { type: "url", value: item.url || "", placeholder: "Primary source URL (optional)" });
     const yearIn = h("input", { type: "number", value: item.year || "", min: 1880, max: 2100 });
     const ratingIn = h("input", { type: "number", step: "0.1", min: 0, max: 10, value: item.rating ?? "" });
@@ -3683,6 +3788,13 @@
       className: "crud-form",
       onSubmit: async (e) => {
         e.preventDefault();
+        const overlong = findOverlongFolderSegment(folderIn.value, origFolderSegments);
+        if (overlong) {
+          folderIn.classList.add("is-invalid");
+          folderIn.focus();
+          showToast(`Folder name "${overlong}" exceeds ${FOLDER_SEGMENT_MAX} characters (${overlong.length}/${FOLDER_SEGMENT_MAX})`, true);
+          return;
+        }
         const body = {
           title: titleIn.value.trim(),
           type: selectedType,
@@ -3715,7 +3827,7 @@
         h("div", { className: "form-field full" }, [h("label", {}, "Type"), typePillsWrap]),
         h("div", { className: "form-row form-row-70-30" }, [
           h("div", { className: "form-field" }, [h("label", {}, "Title"), titleIn]),
-          h("div", { className: "form-field" }, [h("label", {}, "Folder"), folderIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Folder"), folderIn, folderCounter]),
         ]),
         h("div", { className: "form-row form-row-20-80" }, [
           h("div", { className: "form-field" }, [h("label", {}, "Label"), urlLabelIn]),
@@ -3853,6 +3965,7 @@
 
     const titleIn = h("input", { type: "text", placeholder: "e.g. Arrival (optional if URL pasted)" });
     const folderIn = h("input", { type: "text", value: state.folder || "", placeholder: "Auto (e.g. Movies, Books, Videos)" });
+    const folderCounter = createFolderCounter(folderIn);
     const urlIn = h("input", { type: "url", placeholder: "Primary source URL (optional)" });
     const urlLabelIn = h("input", { type: "text", placeholder: "Auto label" });
     urlIn.addEventListener("input", () => { urlLabelIn.placeholder = deriveLinkLabel(urlIn.value) || "Auto label"; });
@@ -3964,7 +4077,7 @@
         h("div", { className: "form-field full" }, [h("label", {}, "Status"), statusPillsWrap]),
         h("div", { className: "form-row form-row-70-30" }, [
           h("div", { className: "form-field" }, [h("label", {}, "Title"), titleIn]),
-          h("div", { className: "form-field" }, [h("label", {}, "Folder"), folderIn]),
+          h("div", { className: "form-field" }, [h("label", {}, "Folder"), folderIn, folderCounter]),
         ]),
         h("div", { className: "form-row form-row-20-80" }, [
           h("div", { className: "form-field" }, [h("label", {}, "Label"), urlLabelIn]),
@@ -3994,6 +4107,13 @@
     els.addForm.onsubmit = async (e) => {
       e.preventDefault();
       if (!titleIn.value.trim() && !urlIn.value.trim()) { showToast("Enter a title or URL", true); return; }
+      const overlong = findOverlongFolderSegment(folderIn.value);
+      if (overlong) {
+        folderIn.classList.add("is-invalid");
+        folderIn.focus();
+        showToast(`Folder name "${overlong}" exceeds ${FOLDER_SEGMENT_MAX} characters (${overlong.length}/${FOLDER_SEGMENT_MAX})`, true);
+        return;
+      }
       els.addModalSubmit.disabled = true;
       els.addModalSubmit.textContent = "Saving…";
       const body = {
