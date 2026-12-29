@@ -165,8 +165,8 @@
   const AUDIO_TYPES = new Set(["audio", "podcast"]);
   const TIME_PROGRESS_TYPES = new Set(["movie", "anime-movie", "video", "audio", "podcast"]);
   const EPISODE_PROGRESS_TYPES = new Set(["series", "anime"]);
-  const RENTED_TYPES = new Set(["movie", "series", "app-link", "book", "video"]);
-  const BOOKED_TYPES = new Set(["movie", "book"]);
+  const RENTED_TYPES = new Set(["movie", "anime-movie", "series", "anime", "app-link", "book", "video"]);
+  const BOOKED_TYPES = new Set(["movie", "anime-movie", "book"]);
 
   const FOLDER_ORDER = ["Movies", "Series", "Anime", "Books", "Audio", "Apps", "Videos", "Stories", "Links"];
 
@@ -1035,6 +1035,9 @@
     clearSelection({ silent: true });
     render();
     if (els.mainScroll) els.mainScroll.scrollTo({ top: 0, behavior: "instant" });
+    if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === "function") {
+      document.activeElement.blur();
+    }
   }
 
   function selectSmart(smartKey) {
@@ -1524,13 +1527,72 @@
     requestAnimationFrame(() => nameIn.focus());
   }
 
+  function hasExternalDropText(e) {
+    const types = Array.from(e.dataTransfer?.types || []);
+    return types.includes("text/uri-list") || types.includes("text/plain");
+  }
+
+  function extractExternalDropText(e) {
+    const uriList = e.dataTransfer?.getData("text/uri-list") || "";
+    if (uriList) {
+      const firstUri = uriList.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#"));
+      if (firstUri) return firstUri;
+    }
+    return (e.dataTransfer?.getData("text/plain") || "").trim();
+  }
+
+  async function quickAddFromText(rawText, targetFolder) {
+    if (!state.serverOnline) {
+      showToast("Start main.py to add bookmarks.", true);
+      return;
+    }
+    const text = String(rawText || "").trim();
+    const folder = String(targetFolder || "").trim();
+    if (!text || !folder) return;
+
+    const url = safeHttpUrl(text);
+    let itemType = inferTypeFromFolder(folder);
+    let status = "wishlisted";
+    try {
+      if (!itemType) {
+        const savedType = localStorage.getItem("bookmarks-last-add-type");
+        if (savedType && Object.prototype.hasOwnProperty.call(TYPE_META, savedType)) itemType = savedType;
+      }
+      const savedStatus = localStorage.getItem("bookmarks-last-add-status");
+      if (savedStatus && STATUS_ORDER.includes(savedStatus)) status = savedStatus;
+    } catch {}
+    if (!itemType || !Object.prototype.hasOwnProperty.call(TYPE_META, itemType)) itemType = "link";
+    if (!statusesForType(itemType).includes(status)) status = "wishlisted";
+
+    showToast(`Saving to ${folder}…`);
+    const body = {
+      title: url ? "" : text,
+      url: url || "",
+      type: itemType,
+      status,
+      folder,
+    };
+    const { data } = await api("/api/items", { method: "POST", body });
+    if (data && data.ok) {
+      showToast(data.status === "unchanged" ? `Already saved: ${data.title}` : `Saved "${data.title}" to ${folder}`);
+      await reloadCatalog();
+    } else {
+      showToast((data && data.error) || "Could not add bookmark", true);
+    }
+  }
+
   function attachFolderDropHandlers(el, targetFolder) {
     if (!state.serverOnline || !targetFolder) return;
     el.addEventListener("dragover", (e) => {
-      if (!hasDraggedPayload(e)) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      el.classList.add("drop-target");
+      if (hasDraggedPayload(e)) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        el.classList.add("drop-target");
+      } else if (hasExternalDropText(e)) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        el.classList.add("drop-target");
+      }
     });
     el.addEventListener("dragleave", (e) => {
       if (e.relatedTarget && el.contains(e.relatedTarget)) return;
@@ -1549,9 +1611,31 @@
           || (inTrashView() && folders.length > 0);
         if (hasTrashed) await bulkRestoreItems(ids, folders, targetFolder);
         else await bulkMoveItems(ids, targetFolder, { folders });
+      } else if (hasExternalDropText(e)) {
+        const text = extractExternalDropText(e);
+        if (text) await quickAddFromText(text, targetFolder);
       }
     });
   }
+
+  if (window.__bookmarksFolderPasteHandler) window.removeEventListener("paste", window.__bookmarksFolderPasteHandler, true);
+  window.__bookmarksFolderPasteHandler = (e) => {
+    if (!state.serverOnline || inTrashView()) return;
+    if ((els.addModal && !els.addModal.hidden) || (els.detailModal && !els.detailModal.hidden)) return;
+    const t = e.target;
+    const ae = document.activeElement;
+    const isEditable = (el) => el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+    if (isEditable(t) || isEditable(ae)) return;
+    const text = (e.clipboardData?.getData("text") || "").trim();
+    if (!text) return;
+    e.preventDefault();
+    if (state.folder) {
+      openAddModal({ folder: state.folder, text, autoSubmit: true });
+    } else {
+      openAddModal({ folder: "", text, autoSubmit: false });
+    }
+  };
+  window.addEventListener("paste", window.__bookmarksFolderPasteHandler, true);
 
   function setView(viewName) {
     state.view = viewName;
@@ -4251,6 +4335,20 @@
     return counterEl;
   }
 
+  function bindUrlPasteRedirect(titleIn, urlIn) {
+    titleIn.addEventListener("paste", (e) => {
+      const pasted = (e.clipboardData?.getData("text") || "").trim();
+      if (!pasted) return;
+      const url = safeHttpUrl(pasted);
+      if (!url) return;
+      e.preventDefault();
+      urlIn.value = url;
+      urlIn.dispatchEvent(new Event("input", { bubbles: true }));
+      urlIn.focus();
+      try { urlIn.setSelectionRange(url.length, url.length); } catch {}
+    });
+  }
+
   function renderModalEditForm(item) {
     els.modalCard.classList.remove("is-wide-view");
     els.modalBody.className = "modal-body layout-wide";
@@ -4269,6 +4367,7 @@
     const tagsIn = h("input", { type: "text", value: (item.tags || []).join(", "), placeholder: "comma-separated tags" });
     const urlLabelIn = h("input", { type: "text", value: item.url_label || "", placeholder: deriveLinkLabel(urlIn.value) || "Auto label" });
     urlIn.addEventListener("input", () => { urlLabelIn.placeholder = deriveLinkLabel(urlIn.value) || "Auto label"; });
+    bindUrlPasteRedirect(titleIn, urlIn);
     const summaryIn = h("textarea", {}, item.summary || "");
     const notesEditor = createMarkdownEditor({ value: item.notes || "", label: "Personal Notes" });
 
@@ -4565,33 +4664,173 @@
     els.modalBody.appendChild(info);
   }
 
-  function openAddModal() {
+  function inferTypeFromFolder(folder) {
+    const parts = String(folder || "").split("/").map((p) => p.trim().toLowerCase()).filter(Boolean);
+    if (!parts.length) return "";
+    const top = parts[0];
+    if (top === "movies" || top === "movie") return "movie";
+    if (top === "series") return "series";
+    if (top === "anime") {
+      if (parts[1] === "movie" || parts[1] === "movies") return "anime-movie";
+      return "anime";
+    }
+    if (top === "books" || top === "book") return "book";
+    if (top === "audio" || top === "podcasts" || top === "podcast") return top.startsWith("podcast") ? "podcast" : "audio";
+    if (top === "apps" || top === "app") return "app";
+    if (top === "videos" || top === "video") return "video";
+    if (top === "stories" || top === "story") return "story";
+    if (top === "links" || top === "link") return "link";
+    return "";
+  }
+
+  function extractNormalizedHost(rawUrl) {
+    try {
+      return new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+    } catch {
+      return "";
+    }
+  }
+
+  function inferTypeFromContent(rawText) {
+    const text = String(rawText || "").trim();
+    if (!text) return "";
+    const url = safeHttpUrl(text);
+    if (url) {
+      const host = extractNormalizedHost(url);
+      const lower = url.toLowerCase();
+      // 1. Check previous entries matching the same host (exact or subdomain)
+      if (host && Array.isArray(state.items) && state.items.length > 0) {
+        const counts = new Map();
+        for (const it of state.items) {
+          if (!it || isTrashed(it) || !it.type || !Object.prototype.hasOwnProperty.call(TYPE_META, it.type)) continue;
+          const urls = [];
+          if (it.url) urls.push(it.url);
+          if (Array.isArray(it.links)) {
+            for (const lk of it.links) {
+              if (lk && lk.url) urls.push(lk.url);
+            }
+          }
+          for (const u of urls) {
+            const h = extractNormalizedHost(u);
+            if (!h) continue;
+            if (h === host || h.endsWith(`.${host}`) || host.endsWith(`.${h}`)) {
+              counts.set(it.type, (counts.get(it.type) || 0) + 1);
+              break;
+            }
+          }
+        }
+        if (counts.size > 0) {
+          // Prefer a path-specific hint if present and seen in history
+          let bestType = "";
+          let bestCount = 0;
+          for (const [typeKey, cnt] of counts.entries()) {
+            if (cnt > bestCount) { bestType = typeKey; bestCount = cnt; }
+          }
+          if (bestType) return bestType;
+        }
+      }
+      // 2. Known URL domain/path rules (mirrors manage.py _infer_type_from_url + media sites)
+      if (host === "youtu.be" || host === "youtube.com" || host.endsWith(".youtube.com")) {
+        return host === "music.youtube.com" ? "audio" : "video";
+      }
+      if (host === "vimeo.com" || host === "dailymotion.com" || host === "dai.ly" || host === "tiktok.com"
+        || host.endsWith(".vimeo.com") || host.endsWith(".dailymotion.com") || host.endsWith(".tiktok.com")) {
+        return "video";
+      }
+      if (host === "podcasts.apple.com" || ((host === "open.spotify.com" || host === "spotify.com" || host === "spoti.fi") && /\/(show|episode)\b/.test(lower))) {
+        return "podcast";
+      }
+      if (host === "music.apple.com" || host === "open.spotify.com" || host === "spotify.com" || host === "spoti.fi"
+        || host === "soundcloud.com" || host === "deezer.com"
+        || host.endsWith(".bandcamp.com") || host.endsWith(".soundcloud.com") || host.endsWith(".deezer.com")) {
+        return "audio";
+      }
+      if (host === "apps.apple.com" || (host === "play.google.com" && lower.includes("/store/apps"))) {
+        return "app-link";
+      }
+      if (host === "myanimelist.net" || host === "anilist.co" || host === "kitsu.io" || host === "kitsu.app" || host === "crunchyroll.com") {
+        if (lower.includes("/manga/")) return "book";
+        if (lower.includes("/movie/")) return "anime-movie";
+        return "anime";
+      }
+      if (host === "goodreads.com" || host === "openlibrary.org" || host === "thestorygraph.com"
+        || host === "books.apple.com" || host.startsWith("books.google.")) {
+        return "book";
+      }
+      if (host === "themoviedb.org") {
+        if (lower.includes("/tv/")) return "series";
+        if (lower.includes("/movie/")) return "movie";
+      }
+      if (host === "rottentomatoes.com") {
+        if (lower.includes("/tv/")) return "series";
+        if (lower.includes("/m/")) return "movie";
+      }
+      if (host === "imdb.com" || host === "letterboxd.com") {
+        return "movie";
+      }
+      return "";
+    }
+
+    // Plain text: check obvious keyword hints or exact title match in existing entries
+    const lower = text.toLowerCase();
+    if (Array.isArray(state.items)) {
+      const exact = state.items.find((it) => it && !isTrashed(it) && String(it.title || "").trim().toLowerCase() === lower);
+      if (exact && exact.type && Object.prototype.hasOwnProperty.call(TYPE_META, exact.type)) return exact.type;
+    }
+    if (/\b(anime movie|anime film)\b/.test(lower)) return "anime-movie";
+    if (/\b(anime)\b/.test(lower)) return "anime";
+    if (/\b(podcast|episode\s+\d+)\b/.test(lower)) return "podcast";
+    if (/\b(season\s+\d+|s\d{1,2}e\d{1,2}|series|tv show)\b/.test(lower)) return "series";
+    if (/\b(isbn|audiobook|hardcover|paperback|kindle|novel|book)\b/.test(lower)) return "book";
+    if (/\b(movie|film)\b/.test(lower)) return "movie";
+    return "";
+  }
+
+  function openAddModal(opts = {}) {
     if (!state.serverOnline) {
       showToast("Start main.py to add bookmarks.", true);
       return;
     }
     els.addForm.innerHTML = "";
 
-    let defaultType = "movie";
+    const prefillFolder = typeof opts.folder === "string" ? opts.folder : (state.folder || "");
+    const prefillText = typeof opts.text === "string" ? opts.text.trim() : "";
+    const autoSubmit = Boolean(opts.autoSubmit);
+    const inHome = !prefillFolder;
+
+    let defaultType = "";
     let defaultStatus = "wishlisted";
     try {
-      const savedType = localStorage.getItem("bookmarks-last-add-type");
-      if (savedType && Object.prototype.hasOwnProperty.call(TYPE_META, savedType)) defaultType = savedType;
       const savedStatus = localStorage.getItem("bookmarks-last-add-status");
       if (savedStatus && STATUS_ORDER.includes(savedStatus)) defaultStatus = savedStatus;
     } catch {}
+    if (!inHome) {
+      const folderType = inferTypeFromFolder(prefillFolder);
+      if (folderType && Object.prototype.hasOwnProperty.call(TYPE_META, folderType)) {
+        defaultType = folderType;
+      }
+    } else if (prefillText) {
+      const guessed = inferTypeFromContent(prefillText);
+      if (guessed && Object.prototype.hasOwnProperty.call(TYPE_META, guessed)) {
+        defaultType = guessed;
+      }
+    }
 
     let selectedType = defaultType;
-    let selectedStatus = statusesForType(defaultType).includes(defaultStatus) ? defaultStatus : "wishlisted";
+    let selectedStatus = selectedType
+      ? (statusesForType(selectedType).includes(defaultStatus) ? defaultStatus : "wishlisted")
+      : "";
     let selectedBrowser = "";
     let pendingThumb = null;
 
-    const titleIn = h("input", { type: "text", placeholder: "e.g. Arrival (optional if URL pasted)" });
-    const folderIn = h("input", { type: "text", value: state.folder || "", placeholder: "Auto (e.g. Movies, Books, Videos)" });
+    const prefillUrl = prefillText ? safeHttpUrl(prefillText) : "";
+    const titleIn = h("input", { type: "text", value: prefillUrl ? "" : prefillText, placeholder: "e.g. Arrival (optional if URL pasted)" });
+    const folderIn = h("input", { type: "text", value: prefillFolder, placeholder: "Auto (e.g. Movies, Books, Videos)" });
     const folderCounter = createFolderCounter(folderIn);
-    const urlIn = h("input", { type: "url", placeholder: "Primary source URL (optional)" });
-    const urlLabelIn = h("input", { type: "text", placeholder: "Auto label" });
+    const urlIn = h("input", { type: "url", value: prefillUrl || "", placeholder: "Primary source URL (optional)" });
+    const urlLabelIn = h("input", { type: "text", placeholder: prefillUrl ? (deriveLinkLabel(prefillUrl) || "Auto label") : "Auto label" });
     urlIn.addEventListener("input", () => { urlLabelIn.placeholder = deriveLinkLabel(urlIn.value) || "Auto label"; });
+    bindUrlPasteRedirect(titleIn, urlIn);
     const yearIn = h("input", { type: "number", placeholder: "2024", min: 1880, max: 2100 });
     const ratingIn = h("input", { type: "number", step: "0.1", min: 0, max: 10, placeholder: "e.g. 8.5" });
     const addedIn = h("input", { type: "date", value: todayInputDate() });
@@ -4603,10 +4842,21 @@
     const typePillsWrap = h("div", { className: "form-pills" });
     const typePillBtns = new Map();
     const statusPillsWrap = h("div", { className: "form-pills" });
+    const syncAddSubmitState = () => {
+      const saving = els.addModalSubmit.textContent === "Saving…";
+      if (!saving) els.addModalSubmit.disabled = !selectedType;
+    };
     const renderStatusPills = () => {
       statusPillsWrap.innerHTML = "";
+      if (!selectedType) {
+        statusPillsWrap.appendChild(h("span", { className: "thumb-editor-status" }, "Select a type first"));
+        syncAddSubmitState();
+        return;
+      }
       const allowed = statusesForType(selectedType);
-      if (!allowed.includes(selectedStatus)) selectedStatus = allowed[0] || "wishlisted";
+      if (!allowed.includes(selectedStatus)) {
+        selectedStatus = allowed.includes(defaultStatus) ? defaultStatus : (allowed[0] || "wishlisted");
+      }
       for (const st of allowed) {
         statusPillsWrap.appendChild(
           h("button", {
@@ -4616,6 +4866,7 @@
           }, statusLabel(st, selectedType))
         );
       }
+      syncAddSubmitState();
     };
     for (const [typeKey, typeMeta] of Object.entries(TYPE_META)) {
       const btn = h("button", {
@@ -4724,11 +4975,12 @@
       ])
     );
 
-    els.addModalSubmit.disabled = false;
+    els.addModalSubmit.disabled = !selectedType;
     els.addModalSubmit.textContent = "Add Bookmark";
 
     els.addForm.onsubmit = async (e) => {
       e.preventDefault();
+      if (!selectedType) { showToast("Select a type first", true); return; }
       if (!titleIn.value.trim() && !urlIn.value.trim()) { showToast("Enter a title or URL", true); return; }
       const overlong = findOverlongFolderSegment(folderIn.value);
       if (overlong) {
@@ -4782,7 +5034,14 @@
 
     els.addModal.hidden = false;
     document.body.style.overflow = "hidden";
-    titleIn.focus();
+    if (prefillText) {
+      const targetIn = prefillUrl ? urlIn : titleIn;
+      targetIn.focus();
+      try { targetIn.setSelectionRange(targetIn.value.length, targetIn.value.length); } catch {}
+      if (autoSubmit) requestAnimationFrame(() => els.addModalSubmit.click());
+    } else {
+      titleIn.focus();
+    }
   }
 
   function closeAddModal() {

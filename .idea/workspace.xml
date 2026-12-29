@@ -5,14 +5,9 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="file movement refinements">
+    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="paste behaviour">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/app.js" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/index.html" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/main.py" beforeDir="false" afterPath="$PROJECT_DIR$/main.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/manage.py" beforeDir="false" afterPath="$PROJECT_DIR$/manage.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/styles.css" beforeDir="false" afterPath="$PROJECT_DIR$/styles.css" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/tests/test_manage.py" beforeDir="false" afterPath="$PROJECT_DIR$/tests/test_manage.py" afterDir="false" />
     </list>
     <list id="008980b1-a976-431f-943c-2e0800df47b6" name="Project Locals" comment="" />
     <option name="SHOW_DIALOG" value="false" />
@@ -37,23 +32,23 @@
 }</component>
   <component name="NextEditCompletionFeaturesState">
     <decayedCancelled>
-      <entry key="MS100" value="1.0522782148200323" />
-      <entry key="MS500" value="1.7876075112902803" />
-      <entry key="S2" value="3.2123252142714525" />
-      <entry key="S5" value="4.987087803640943" />
-      <entry key="S10" value="7.358373950196673" />
-      <entry key="S30" value="12.153210842137076" />
-      <entry key="S60" value="19.215017575627396" />
-      <entry key="M2" value="38.38100547442967" />
-      <entry key="M5" value="89.71375951239148" />
-      <entry key="M10" value="170.97777604270775" />
-      <entry key="M15" value="258.2599380692988" />
-      <entry key="M30" value="517.7826425380854" />
-      <entry key="H1" value="957.7590548127185" />
-      <entry key="H2" value="1624.9309912582094" />
-      <entry key="H4" value="2613.5771328817327" />
-      <entry key="D1" value="5267.693363872146" />
-      <entry key="W1" value="6198.013645171383" />
+      <entry key="MS100" value="1.017347272796533" />
+      <entry key="MS500" value="1.6342764595167925" />
+      <entry key="S2" value="3.966581748504763" />
+      <entry key="S5" value="7.357755903409979" />
+      <entry key="S10" value="12.726618249594422" />
+      <entry key="S30" value="30.81706622738984" />
+      <entry key="S60" value="54.04891005233668" />
+      <entry key="M2" value="91.19228927588355" />
+      <entry key="M5" value="170.56422032623084" />
+      <entry key="M10" value="267.22632769445255" />
+      <entry key="M15" value="354.32953640479354" />
+      <entry key="M30" value="609.8048787468165" />
+      <entry key="H1" value="1065.3372656241158" />
+      <entry key="H2" value="1771.1271111259553" />
+      <entry key="H4" value="2806.028605339637" />
+      <entry key="D1" value="5590.872154091614" />
+      <entry key="W1" value="6576.761712890987" />
     </decayedCancelled>
     <decayedSelected>
       <entry key="MS100" value="0.0" />
@@ -62,36 +57,36 @@
       <entry key="S5" value="0.0" />
       <entry key="S10" value="0.0" />
       <entry key="S30" value="0.0" />
-      <entry key="S60" value="3.5062709943476935E-238" />
-      <entry key="M2" value="2.5645497666920325E-119" />
-      <entry key="M5" value="7.675539412713286E-48" />
-      <entry key="M10" value="6.753824033385936E-24" />
-      <entry key="M15" value="7.363312945917623E-16" />
-      <entry key="M30" value="9.587240144823138E-8" />
-      <entry key="H1" value="0.001219570886202935" />
-      <entry key="H2" value="0.14229256951149225" />
-      <entry key="H4" value="1.5506951417642638" />
-      <entry key="D1" value="11.401190717640427" />
-      <entry key="W1" value="16.056801600731415" />
+      <entry key="S60" value="5.591668873125706E-246" />
+      <entry key="M2" value="3.2386134448019097E-123" />
+      <entry key="M5" value="2.1166453623591447E-49" />
+      <entry key="M10" value="1.1215518028823214E-24" />
+      <entry key="M15" value="2.224605413794001E-16" />
+      <entry key="M30" value="5.269670630707326E-8" />
+      <entry key="H1" value="9.041739303201856E-4" />
+      <entry key="H2" value="0.12251935118795225" />
+      <entry key="H4" value="1.4389233478197112" />
+      <entry key="D1" value="11.25992288195764" />
+      <entry key="W1" value="16.028227540700204" />
     </decayedSelected>
     <decayedShown>
-      <entry key="MS100" value="1.0160844272789107" />
-      <entry key="MS500" value="1.774078930639864" />
-      <entry key="S2" value="3.2060478984384626" />
-      <entry key="S5" value="4.983356045837387" />
-      <entry key="S10" value="7.3557822280286205" />
-      <entry key="S30" value="12.151887586391531" />
-      <entry key="S60" value="19.21403135644918" />
-      <entry key="M2" value="38.38007312923549" />
-      <entry key="M5" value="89.71291396815643" />
-      <entry key="M10" value="170.9769769663402" />
-      <entry key="M15" value="258.25913236879364" />
-      <entry key="M30" value="517.7818174313979" />
-      <entry key="H1" value="957.7594806557056" />
-      <entry key="H2" value="1625.0725345664944" />
-      <entry key="H4" value="2615.1269713527417" />
-      <entry key="D1" value="5279.094011749528" />
-      <entry key="W1" value="6214.070343925287" />
+      <entry key="MS100" value="1.0031055463385585" />
+      <entry key="MS500" value="1.6277441390225342" />
+      <entry key="S2" value="3.961130294698096" />
+      <entry key="S5" value="7.353376859773636" />
+      <entry key="S10" value="12.722843699471618" />
+      <entry key="S30" value="30.814194110220452" />
+      <entry key="S60" value="54.04644018178268" />
+      <entry key="M2" value="91.19022375920287" />
+      <entry key="M5" value="170.56268368319084" />
+      <entry key="M10" value="267.2251149800967" />
+      <entry key="M15" value="354.3284569515697" />
+      <entry key="M30" value="609.8039307398395" />
+      <entry key="H1" value="1065.3373104106713" />
+      <entry key="H2" value="1771.24884325335" />
+      <entry key="H4" value="2807.466660973153" />
+      <entry key="D1" value="5602.1315284758475" />
+      <entry key="W1" value="6592.7898359924975" />
     </decayedShown>
   </component>
   <component name="ProjectColorInfo">{
@@ -520,14 +515,21 @@
       <option name="project" value="LOCAL" />
       <updated>1798537834051</updated>
     </task>
-    <option name="localTasksCounter" value="45" />
+    <task id="LOCAL-00045" summary="trash behavior change">
+      <option name="closed" value="true" />
+      <created>1798541320314</created>
+      <option name="number" value="00045" />
+      <option name="presentableId" value="LOCAL-00045" />
+      <option name="project" value="LOCAL" />
+      <updated>1798541320314</updated>
+    </task>
+    <option name="localTasksCounter" value="46" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
     <option name="version" value="3" />
   </component>
   <component name="VcsManagerConfiguration">
-    <MESSAGE value="app data moved to iCloud drive," />
     <MESSAGE value="no git commit on app exit," />
     <MESSAGE value="markdown notes," />
     <MESSAGE value="introduction page for github pages," />
@@ -552,6 +554,7 @@
     <MESSAGE value="new folder flow" />
     <MESSAGE value="ui fixes" />
     <MESSAGE value="file movement refinements" />
-    <option name="LAST_COMMIT_MESSAGE" value="file movement refinements" />
+    <MESSAGE value="trash behavior change" />
+    <option name="LAST_COMMIT_MESSAGE" value="trash behavior change" />
   </component>
 </project>
