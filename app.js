@@ -976,22 +976,24 @@
     return Boolean(state.statusFilter || state.tag || state.query.trim());
   }
 
-  function getFilteredItems({ ignoreStatus = false, ignoreTag = false } = {}) {
+  function matchesFilters(it, { ignoreStatus = false, ignoreTag = false } = {}) {
+    if (!ignoreStatus && state.statusFilter && normalizeStatusKey(it.status) !== state.statusFilter) return false;
+    if (!ignoreTag && state.tag && !(it.tags || []).some((t) => t.toLowerCase() === state.tag.toLowerCase())) return false;
     const q = state.query.trim().toLowerCase();
-    const list = getScopeItems().filter((it) => {
-      if (!ignoreStatus && state.statusFilter && normalizeStatusKey(it.status) !== state.statusFilter) return false;
-      if (!ignoreTag && state.tag && !(it.tags || []).some((t) => t.toLowerCase() === state.tag.toLowerCase())) return false;
-      if (q) {
-        const hay = [
-          it.title, it.folder, it.type, it.status, statusLabel(it.status, it.type),
-          it.meta, it.summary, it.notes, it.domain, it.url,
-          it.year ? String(it.year) : "",
-          ...(it.tags || []),
-        ].join(" ").toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    if (q) {
+      const hay = [
+        it.title, it.folder, it.type, it.status, statusLabel(it.status, it.type),
+        it.meta, it.summary, it.notes, it.domain, it.url,
+        it.year ? String(it.year) : "",
+        ...(it.tags || []),
+      ].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  }
+
+  function getFilteredItems({ ignoreStatus = false, ignoreTag = false } = {}) {
+    const list = getScopeItems().filter((it) => matchesFilters(it, { ignoreStatus, ignoreTag }));
     return sortItems(list);
   }
 
@@ -2640,63 +2642,98 @@
     return tile;
   }
 
+  function createListRow(item) {
+    const typeMeta = TYPE_META[item.type] || { label: item.type, color: "#64748b" };
+    const canonStatus = normalizeStatusKey(item.status);
+    const stLabel = statusLabel(canonStatus, item.type);
+    const thumb = safeThumbPath(item.thumbnail, item.updated_at);
+    const isDiagram = item.thumbnail_kind === "diagram";
+    const isSelected = state.selectedIds.has(item.id);
+    const prog = canonStatus === "in-progress" ? getProgressDisplay(item) : null;
+
+    return h("button", {
+      type: "button",
+      className: `l-row${isSelected ? " is-selected" : ""}`,
+      draggable: state.serverOnline ? "true" : "false",
+      dataset: { itemId: item.id },
+      onDragstart: (e) => onItemDragStart(e, item.id),
+      onDragend: onItemDragEnd,
+      onClick: (e) => {
+        if (e.metaKey || e.ctrlKey) {
+          e.preventDefault();
+          toggleItemSelection(item.id, { range: e.shiftKey, scopeEl: els.catalogContainer });
+          return;
+        }
+        openModal(item.id);
+      },
+    }, [
+      h("div", { className: `l-thumb${isDiagram ? " is-diagram" : ""}` }, [
+        thumb ? h("img", { src: thumb, alt: item.title, loading: "lazy", draggable: "false" }) : null,
+      ]),
+      h("div", { className: "l-title-col" }, [
+        h("span", { className: "l-title" }, [
+          h("span", { className: "dot", style: `background: ${typeMeta.color}; width: 6px; height: 6px;` }),
+          item.title,
+          prog ? h("span", { className: "l-prog-chip" }, prog.label) : null,
+        ]),
+        h("span", { className: "l-sub" }, [item.year || "", item.meta || item.domain || item.summary || ""].filter(Boolean).join(" · ")),
+      ]),
+      h("span", { className: `status-badge st-${canonStatus}` }, stLabel),
+      h("span", { className: isTrashed(item) ? "l-folder trash-date-chip" : "l-folder" }, isTrashed(item) ? `${trashDaysRemaining(item)} day${trashDaysRemaining(item) === 1 ? "" : "s"} remaining` : item.folder),
+      h(
+        "span",
+        {
+          className: item.rating !== null && item.rating !== undefined ? "l-rating" : Number(item.likes) > 0 ? "l-rating l-likes" : "l-rating",
+          title: item.rating === null || item.rating === undefined ? (Number(item.likes) > 0 ? `${Number(item.likes).toLocaleString("en-IN")} likes` : "") : "",
+        },
+        item.rating !== null && item.rating !== undefined
+          ? `★ ${Number(item.rating).toFixed(1)}`
+          : Number(item.likes) > 0
+            ? [thumbsUpIcon(11), formatLikesIndian(item.likes)]
+            : "—"
+      ),
+    ]);
+  }
+
   function createListView(items) {
     const wrap = h("div", { className: "list-wrap" });
-    for (const item of items) {
-      const typeMeta = TYPE_META[item.type] || { label: item.type, color: "#64748b" };
-      const canonStatus = normalizeStatusKey(item.status);
-      const stLabel = statusLabel(canonStatus, item.type);
-      const thumb = safeThumbPath(item.thumbnail, item.updated_at);
-      const isDiagram = item.thumbnail_kind === "diagram";
-      const isSelected = state.selectedIds.has(item.id);
-      const prog = canonStatus === "in-progress" ? getProgressDisplay(item) : null;
-
-      wrap.appendChild(
-        h("button", {
-          type: "button",
-          className: `l-row${isSelected ? " is-selected" : ""}`,
-          draggable: state.serverOnline ? "true" : "false",
-          dataset: { itemId: item.id },
-          onDragstart: (e) => onItemDragStart(e, item.id),
-          onDragend: onItemDragEnd,
-          onClick: (e) => {
-            if (e.metaKey || e.ctrlKey) {
-              e.preventDefault();
-              toggleItemSelection(item.id, { range: e.shiftKey, scopeEl: els.catalogContainer });
-              return;
-            }
-            openModal(item.id);
-          },
-        }, [
-          h("div", { className: `l-thumb${isDiagram ? " is-diagram" : ""}` }, [
-            thumb ? h("img", { src: thumb, alt: item.title, loading: "lazy", draggable: "false" }) : null,
-          ]),
-          h("div", { className: "l-title-col" }, [
-            h("span", { className: "l-title" }, [
-              h("span", { className: "dot", style: `background: ${typeMeta.color}; width: 6px; height: 6px;` }),
-              item.title,
-              prog ? h("span", { className: "l-prog-chip" }, prog.label) : null,
-            ]),
-            h("span", { className: "l-sub" }, [item.year || "", item.meta || item.domain || item.summary || ""].filter(Boolean).join(" · ")),
-          ]),
-          h("span", { className: `status-badge st-${canonStatus}` }, stLabel),
-          h("span", { className: isTrashed(item) ? "l-folder trash-date-chip" : "l-folder" }, isTrashed(item) ? `${trashDaysRemaining(item)} day${trashDaysRemaining(item) === 1 ? "" : "s"} remaining` : item.folder),
-          h(
-            "span",
-            {
-              className: item.rating !== null && item.rating !== undefined ? "l-rating" : Number(item.likes) > 0 ? "l-rating l-likes" : "l-rating",
-              title: item.rating === null || item.rating === undefined ? (Number(item.likes) > 0 ? `${Number(item.likes).toLocaleString("en-IN")} likes` : "") : "",
-            },
-            item.rating !== null && item.rating !== undefined
-              ? `★ ${Number(item.rating).toFixed(1)}`
-              : Number(item.likes) > 0
-                ? [thumbsUpIcon(11), formatLikesIndian(item.likes)]
-                : "—"
-          ),
-        ])
-      );
-    }
+    for (const item of items) wrap.appendChild(createListRow(item));
     return wrap;
+  }
+
+  function canPatchItemInPlace(prevItem, nextItem) {
+    if (!prevItem || !nextItem) return false;
+    if (prevItem.folder !== nextItem.folder) return false;
+    if (Boolean(prevItem.nsfw) !== Boolean(nextItem.nsfw)) return false;
+    if (isTrashed(prevItem) !== isTrashed(nextItem)) return false;
+    if (prevItem.type !== nextItem.type) return false;
+    if (JSON.stringify(prevItem.tags || []) !== JSON.stringify(nextItem.tags || [])) return false;
+    if (!matchesFilters(nextItem)) return false;
+    return true;
+  }
+
+  function patchItemInDOM(prevItem, nextItem) {
+    const idxF = state.currentFiltered.findIndex((it) => it.id === nextItem.id);
+    if (idxF !== -1) state.currentFiltered[idxF] = nextItem;
+    const idxA = state.allMatching.findIndex((it) => it.id === nextItem.id);
+    if (idxA !== -1) state.allMatching[idxA] = nextItem;
+
+    if (els.catalogContainer) {
+      const existing = els.catalogContainer.querySelector(`[data-item-id="${CSS.escape(nextItem.id)}"]`);
+      if (existing) {
+        const replacement = existing.classList.contains("l-row") ? createListRow(nextItem) : createCard(nextItem);
+        const grid = existing.closest(".cards-cols");
+        if (grid && Array.isArray(grid._cards)) {
+          const cardIdx = grid._cards.indexOf(existing);
+          if (cardIdx !== -1) grid._cards[cardIdx] = replacement;
+        }
+        existing.replaceWith(replacement);
+      }
+    }
+
+    if (normalizeStatusKey(prevItem.status) !== normalizeStatusKey(nextItem.status)) {
+      renderStatusAndControls(state.currentFiltered);
+    }
   }
 
   function computeColumnCount(containerEl) {
@@ -2974,21 +3011,34 @@
     }
   }
 
-  async function reloadCatalog({ keepModalOpen = true } = {}) {
+  async function reloadCatalog({ keepModalOpen = true, patchItemId = null, refreshModal = true } = {}) {
     if (!isHttp) return;
     try {
       const { status, data } = await api("/api/catalog");
       if (status === 200 && Array.isArray(data.items)) {
+        const prevItem = patchItemId ? state.items.find((it) => it.id === patchItemId) : null;
+        const nextItem = patchItemId ? data.items.find((it) => it.id === patchItemId) : null;
         state.serverOnline = true;
         state.items = data.items;
         if (data.folder_meta && typeof data.folder_meta === "object") state.folderMeta = data.folder_meta;
         if (data.undo) state.undo = data.undo;
         if (Array.isArray(data.browsers)) state.browsers = data.browsers;
-        render();
+        if (patchItemId && canPatchItemInPlace(prevItem, nextItem)) {
+          patchItemInDOM(prevItem, nextItem);
+        } else {
+          render();
+        }
         if (state.modalItemId) {
           const item = state.items.find((it) => it.id === state.modalItemId);
-          if (item && keepModalOpen) renderModal(item);
-          else closeModal();
+          if (item && keepModalOpen) {
+            if (refreshModal) {
+              const prevModalScroll = els.modalBody ? els.modalBody.scrollTop : 0;
+              renderModal(item);
+              if (els.modalBody && prevModalScroll > 0) els.modalBody.scrollTop = prevModalScroll;
+            }
+          } else {
+            closeModal();
+          }
         }
         return;
       }
@@ -3069,7 +3119,7 @@
     if (data && data.ok) {
       if (data.undo) state.undo = data.undo;
       showToast(toastMsg);
-      await reloadCatalog();
+      await reloadCatalog({ patchItemId: item.id });
     } else {
       showToast((data && data.error) || "Could not save progress", true);
     }
@@ -3546,7 +3596,7 @@
         if (data.ok) {
           state.showAddHistoryForm = false;
           showToast(`Status updated to ${data.item_status_label || statusSelect.value}`);
-          await reloadCatalog();
+          await reloadCatalog({ patchItemId: item.id });
         } else {
           showToast(data.error || "Could not update status", true);
         }
@@ -3600,7 +3650,7 @@
                   if (data.ok) {
                     state.editingHistoryIdx = null;
                     showToast("History entry updated");
-                    await reloadCatalog();
+                    await reloadCatalog({ patchItemId: item.id });
                   } else {
                     showToast(data.error || "Update failed", true);
                   }
@@ -3645,7 +3695,7 @@
                         const { data } = await api(`/api/items/${encodeURIComponent(item.id)}/history/${i}`, { method: "DELETE" });
                         if (data.ok) {
                           showToast("History entry removed");
-                          await reloadCatalog();
+                          await reloadCatalog({ patchItemId: item.id });
                         } else {
                           showToast(data.error || "Delete failed", true);
                         }
@@ -3692,7 +3742,7 @@
             });
             if (data.ok) {
               showToast("History order updated");
-              await reloadCatalog();
+              await reloadCatalog({ patchItemId: item.id });
             } else {
               showToast(data.error || "Could not reorder history", true);
             }
@@ -4589,7 +4639,7 @@
         if (data.ok) {
           state.modalMode = "view";
           showToast(`Saved "${data.title || item.title}"`);
-          await reloadCatalog();
+          await reloadCatalog({ patchItemId: item.id });
         } else {
           showToast(data.error || "Could not save changes", true);
         }
