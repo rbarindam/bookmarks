@@ -7893,7 +7893,7 @@ def cmd_edit(args: argparse.Namespace) -> int:
             _set("domain", "")
         else:
             disp, norm = normalize_url(args.url)
-            clash = next((it for it in items if it["id"] != match["id"] and it.get("normalized_url") == norm), None)
+            clash = next((it for it in items if it["id"] != match["id"] and not is_trashed(it) and it.get("normalized_url") == norm), None)
             if clash:
                 raise CatalogError(f"URL already belongs to '{clash['id']}' ({clash['title']}).")
             _set("url", disp)

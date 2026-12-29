@@ -5203,11 +5203,7 @@
       }
       return;
     }
-    if (folders.length === 0 && ids.length === 1) {
-      bulkTrashItems(ids, folders);
-    } else if (window.confirm(`Move ${label} (including all items inside selected folders) to Trash?`)) {
-      bulkTrashItems(ids, folders);
-    }
+    bulkTrashItems(ids, folders);
   }
 
   function resolveEffectiveTheme(mode) {
