@@ -2108,6 +2108,10 @@
       }
     }
 
+    renderSidebarTags();
+  }
+
+  function renderSidebarTags() {
     // Sidebar tags (ghost hashtags with comfortable top/bottom margin + matching item count)
     const tagPool = getFilteredItems({ ignoreTag: true });
     const tagCounts = new Map();
@@ -2133,7 +2137,7 @@
             title: `${cnt} matching item${cnt === 1 ? "" : "s"}`,
             onClick: () => {
               state.tag = state.tag === tag ? "" : tag;
-              render();
+              renderFiltered();
             },
           }, [
             `#${tag}`,
@@ -2148,7 +2152,7 @@
             className: "sb-tag-more",
             onClick: () => {
               state.tagsExpanded = !state.tagsExpanded;
-              renderSidebar();
+              renderSidebarTags();
             },
           }, state.tagsExpanded ? "less" : `+${sortedTags.length - limit} more`)
         );
@@ -2301,7 +2305,7 @@
         title: isTrash ? `Filter by ${label}` : (state.serverOnline ? `Filter or drop items here to mark as ${label}` : `Filter by ${label}`),
         onClick: () => {
           state.statusFilter = state.statusFilter === key ? "" : key;
-          render();
+          renderFiltered();
         },
         onDragover: (e) => {
           if (!state.serverOnline || isTrash) return;
@@ -2340,17 +2344,17 @@
       if (state.statusFilter) {
         const sLabel = uniformType ? statusLabel(state.statusFilter, uniformType) : CANONICAL_STATUS_LABELS[state.statusFilter];
         els.activeFilters.appendChild(
-          h("button", { className: "clear-btn", type: "button", onClick: () => { state.statusFilter = ""; render(); } }, `${sLabel} ×`)
+          h("button", { className: "clear-btn", type: "button", onClick: () => { state.statusFilter = ""; renderFiltered(); } }, `${sLabel} ×`)
         );
       }
       if (state.tag) {
         els.activeFilters.appendChild(
-          h("button", { className: "clear-btn", type: "button", onClick: () => { state.tag = ""; render(); } }, `#${state.tag} ×`)
+          h("button", { className: "clear-btn", type: "button", onClick: () => { state.tag = ""; renderFiltered(); } }, `#${state.tag} ×`)
         );
       }
       if (state.query.trim()) {
         els.activeFilters.appendChild(
-          h("button", { className: "clear-btn", type: "button", onClick: () => { state.query = ""; els.searchInput.value = ""; render(); } }, `"${state.query.trim()}" ×`)
+          h("button", { className: "clear-btn", type: "button", onClick: () => { state.query = ""; els.searchInput.value = ""; renderFiltered(); } }, `"${state.query.trim()}" ×`)
         );
       }
       if (hasActiveFilter()) {
@@ -2363,7 +2367,7 @@
               state.tag = "";
               state.query = "";
               els.searchInput.value = "";
-              render();
+              renderFiltered();
             },
           }, "Clear all")
         );
@@ -2965,6 +2969,14 @@
       ]);
       container.appendChild(section);
     }
+  }
+
+  function renderFiltered() {
+    renderSidebarTags();
+    const filtered = getFilteredItems();
+    renderStatusAndControls(filtered);
+    renderCatalog(filtered);
+    requestAnimationFrame(() => evaluateSlimHero());
   }
 
   function render() {
@@ -4817,7 +4829,7 @@
       item.summary ? h("p", { className: "modal-summary" }, renderSummaryContent(item.summary)) : null,
       item.notes ? h("div", { className: "modal-notes" }, [h("span", { className: "modal-notes-label" }, "Notes"), h("div", { className: "modal-notes-body" }, [renderMarkdown(item.notes, item)])]) : null,
       (item.tags || []).length > 0
-        ? h("div", { className: "modal-tags" }, item.tags.map((tag) => h("button", { type: "button", className: "tag-chip", onClick: () => { closeModal(); state.tag = tag; render(); } }, `#${tag}`)))
+        ? h("div", { className: "modal-tags" }, item.tags.map((tag) => h("button", { type: "button", className: "tag-chip", onClick: () => { closeModal(); state.tag = tag; renderFiltered(); } }, `#${tag}`)))
         : null,
       progressSection,
       buildStatusHistorySection(item),
@@ -5417,7 +5429,7 @@
 
     els.searchInput.addEventListener("input", () => {
       state.query = els.searchInput.value;
-      render();
+      renderFiltered();
       const overflow = els.mainScroll.scrollHeight - els.mainScroll.clientHeight;
       if (state.scrolledSlim && overflow < 150) {
         setSlimHero(false);
