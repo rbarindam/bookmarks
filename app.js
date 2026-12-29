@@ -56,6 +56,15 @@
       hillsLight: ["#8fa3d4", "#5c70a8", "#384675"],
       hillsDark: ["#2b3863", "#1b2442", "#0f1529"],
     },
+    __trash__: {
+      label: "Trash",
+      desc: "Deleted items are kept here for 30 days before auto-deletion.",
+      skyLight: ["#fcf1f2", "#f9e3e5", "#f6e7e9", "#f0e8ec"],
+      skyDark: ["#26161a", "#351b21", "#20151b", "#141015"],
+      sunLight: "#fecaca", sunDark: "#e11d48",
+      hillsLight: ["#d19aa1", "#a36871", "#633c44"],
+      hillsDark: ["#542932", "#381c23", "#1c1014"],
+    },
     Movies: {
       desc: "Films to watch, rewatch, and remember.",
       skyLight: ["#fff3e6", "#fde2c4", "#f9d5c0", "#f6e7dc"],
@@ -192,6 +201,9 @@
     { value: "rating", label: "Rating" },
     { value: "folder", label: "Folder" },
   ];
+  const TRASH_SORT_OPTION = { value: "deleted", label: "Recently deleted" };
+  const TRASH_RETENTION_DAYS = 30;
+  const TRASH_CLEANUP_DAYS = 5;
 
   const THEME_ORDER = ["auto", "light", "dark"];
   const mqlDark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
@@ -264,8 +276,17 @@
     sortBtn: document.getElementById("sortBtn"),
     sortLbl: document.getElementById("sortLbl"),
     sortMenu: document.getElementById("sortMenu"),
+    undoPair: document.getElementById("undoPair"),
     undoBtn: document.getElementById("undoBtn"),
     redoBtn: document.getElementById("redoBtn"),
+    trashActions: document.getElementById("trashActions"),
+    cleanupTrashBtn: document.getElementById("cleanupTrashBtn"),
+    cleanupTrashLbl: document.getElementById("cleanupTrashLbl"),
+    emptyTrashBtn: document.getElementById("emptyTrashBtn"),
+    heroStat: document.getElementById("heroStat"),
+    heroStatBookmarkSvg: document.getElementById("heroStatBookmarkSvg"),
+    heroStatTrashSvg: document.getElementById("heroStatTrashSvg"),
+    fabDock: document.getElementById("fabDock"),
     themeToggle: document.getElementById("themeToggle"),
     themeIconAuto: document.getElementById("themeIconAuto"),
     themeIconLight: document.getElementById("themeIconLight"),
@@ -275,8 +296,6 @@
     zoomOutBtn: document.getElementById("zoomOutBtn"),
     zoomInBtn: document.getElementById("zoomInBtn"),
     zoomResetBtn: document.getElementById("zoomResetBtn"),
-    trashFab: document.getElementById("trashFab"),
-    trashFabCount: document.getElementById("trashFabCount"),
     addBtn: document.getElementById("addBtn"),
     statusBar: document.getElementById("statusBar"),
     activeFilters: document.getElementById("activeFilters"),
@@ -829,10 +848,37 @@
     return Number.isFinite(ms) ? ms : 0;
   }
 
+  function isTrashed(item) {
+    return Boolean(item && String(item.trashed_at || "").trim());
+  }
+
+  function inTrashView() {
+    return state.smart === "trash";
+  }
+
+  function deletedMs(item) {
+    const raw = item?.trashed_at || "";
+    const ms = raw ? Date.parse(raw) : 0;
+    return Number.isFinite(ms) ? ms : 0;
+  }
+
+  function trashDaysRemaining(item) {
+    const ms = deletedMs(item);
+    if (!ms) return TRASH_RETENTION_DAYS;
+    const elapsedDays = (Date.now() - ms) / 86400000;
+    return Math.max(0, Math.ceil(TRASH_RETENTION_DAYS - elapsedDays));
+  }
+
+  function getSortOptions() {
+    return inTrashView() ? [TRASH_SORT_OPTION, ...SORT_OPTIONS] : SORT_OPTIONS;
+  }
+
   function sortItems(list) {
     const sorted = [...list];
     sorted.sort((a, b) => {
       switch (state.sort) {
+        case "deleted":
+          return deletedMs(b) - deletedMs(a) || (a.title || "").localeCompare(b.title || "");
         case "title":
           return (a.title || "").localeCompare(b.title || "");
         case "year":
@@ -851,8 +897,16 @@
     return sorted;
   }
 
+  function getActiveItems() {
+    return state.items.filter((it) => !isTrashed(it) && (!state.hidePrivate || !it.nsfw));
+  }
+
+  function getTrashItems() {
+    return state.items.filter((it) => isTrashed(it) && (!state.hidePrivate || !it.nsfw));
+  }
+
   function getVisibleItems() {
-    return state.hidePrivate ? state.items.filter((it) => !it.nsfw) : state.items;
+    return inTrashView() ? getTrashItems() : getActiveItems();
   }
 
   function getHighlightItems(pool) {
@@ -870,6 +924,9 @@
 
   function getScopeItems() {
     const base = getVisibleItems();
+    if (inTrashView()) {
+      return state.folder ? base.filter((it) => isInFolder(it.folder, state.folder)) : base;
+    }
     if (state.folder) return base.filter((it) => isInFolder(it.folder, state.folder));
     if (state.smart === "highlight") return getHighlightItems(base);
     if (state.smart === "recent") {
@@ -960,9 +1017,13 @@
     return result;
   }
 
-  function selectFolder(path, { keepFilters = true } = {}) {
+  function selectFolder(path, { keepFilters = true, stayInTrash = false } = {}) {
+    const wasTrash = inTrashView();
     state.folder = path;
-    state.smart = "all";
+    state.smart = stayInTrash ? "trash" : "all";
+    if (wasTrash && !stayInTrash && state.sort === "deleted") {
+      state.sort = "recent";
+    }
     state.editingHeroDesc = false;
     if (!keepFilters) {
       state.statusFilter = "";
@@ -977,8 +1038,14 @@
   }
 
   function selectSmart(smartKey) {
+    const wasTrash = inTrashView();
     state.folder = "";
     state.smart = smartKey;
+    if (smartKey === "trash") {
+      state.sort = "deleted";
+    } else if (wasTrash && state.sort === "deleted") {
+      state.sort = "recent";
+    }
     state.editingHeroDesc = false;
     state.tagsExpanded = false;
     clearSelection({ silent: true });
@@ -1176,13 +1243,128 @@
       if (removed.length > 0) {
         showToast(
           removed.length === 1
-            ? `Deleted "${removed[0].title}" · click Undo to restore`
-            : `Deleted ${removed.length} items · click Undo to restore`
+            ? `Permanently deleted "${removed[0].title}" · Undo to restore`
+            : `Permanently deleted ${removed.length} items · Undo to restore`
         );
       }
       await reloadCatalog();
     } else {
       showToast(data.error || "Could not delete item(s)", true);
+    }
+  }
+
+  async function bulkTrashItems(ids, folders = []) {
+    if (!state.serverOnline) return;
+    const itemIds = Array.isArray(ids) ? ids.filter(Boolean) : [];
+    const folderPaths = Array.isArray(folders) ? folders.filter(Boolean) : [];
+    if (itemIds.length === 0 && folderPaths.length === 0) return;
+    const { data } = await api("/api/bulk", { method: "POST", body: { action: "trash", ids: itemIds, folders: folderPaths } });
+    if (data.ok) {
+      const trashed = data.trashed || [];
+      if (data.undo) state.undo = data.undo;
+      clearSelection({ silent: true });
+      if (trashed.length > 0) {
+        showToast(
+          trashed.length === 1
+            ? `Moved "${trashed[0].title}" to Trash · Undo to restore`
+            : `Moved ${trashed.length} items to Trash · Undo to restore`
+        );
+      }
+      await reloadCatalog();
+    } else {
+      showToast(data.error || "Could not move item(s) to Trash", true);
+    }
+  }
+
+  async function bulkRestoreItems(ids, folders = [], toFolder = null) {
+    if (!state.serverOnline) return;
+    const itemIds = Array.isArray(ids) ? ids.filter(Boolean) : [];
+    const folderPaths = Array.isArray(folders) ? folders.filter(Boolean) : [];
+    if (itemIds.length === 0 && folderPaths.length === 0) return;
+    const body = { action: "restore", ids: itemIds, folders: folderPaths };
+    if (toFolder) body.folder = toFolder;
+    const { data } = await api("/api/bulk", { method: "POST", body });
+    if (data.ok) {
+      const restored = data.restored || [];
+      if (data.undo) state.undo = data.undo;
+      clearSelection({ silent: true });
+      if (restored.length > 0) {
+        const destText = toFolder ? ` to ${toFolder}` : "";
+        showToast(
+          restored.length === 1
+            ? `Restored "${restored[0].title}"${destText}`
+            : `Restored ${restored.length} items${destText}`
+        );
+      }
+      await reloadCatalog();
+    } else {
+      showToast(data.error || "Could not restore item(s)", true);
+    }
+  }
+
+  async function handleCleanupTrash() {
+    if (!state.serverOnline) return;
+    const selIds = Array.from(state.selectedIds);
+    const selFolders = Array.from(state.selectedFolders);
+    const hasSel = selIds.length > 0 || selFolders.length > 0;
+    if (hasSel) {
+      const label = formatSelectionLabel(selIds.length, selFolders.length);
+      if (!window.confirm(`Permanently delete ${label} from Trash? (You can undo immediately after.)`)) return;
+    } else {
+      const cutoffMs = Date.now() - TRASH_CLEANUP_DAYS * 86400000;
+      const oldCount = getTrashItems().filter((it) => {
+        const ms = deletedMs(it);
+        return ms > 0 && ms <= cutoffMs;
+      }).length;
+      if (oldCount === 0) {
+        showToast(`No items older than ${TRASH_CLEANUP_DAYS} days to clean up`);
+        return;
+      }
+      if (!window.confirm(`Permanently delete ${oldCount} item${oldCount === 1 ? "" : "s"} older than ${TRASH_CLEANUP_DAYS} days? (You can undo immediately after.)`)) return;
+    }
+    const body = hasSel ? { ids: selIds, folders: selFolders } : { days: TRASH_CLEANUP_DAYS };
+    const { data } = await api("/api/trash/cleanup", { method: "POST", body });
+    if (data && data.ok) {
+      const removed = data.removed || [];
+      if (data.undo) state.undo = data.undo;
+      clearSelection({ silent: true });
+      if (removed.length === 0) {
+        showToast(`No items older than ${TRASH_CLEANUP_DAYS} days to clean up`);
+      } else {
+        showToast(
+          removed.length === 1
+            ? `Permanently deleted "${removed[0].title}" · Undo to restore`
+            : `Cleaned up ${removed.length} items · Undo to restore`
+        );
+      }
+      await reloadCatalog();
+    } else {
+      showToast((data && data.error) || "Could not clean up trash", true);
+    }
+  }
+
+  async function handleEmptyTrash() {
+    if (!state.serverOnline) return;
+    const total = state.items.filter((it) => isTrashed(it)).length;
+    if (total === 0) {
+      showToast("Trash is already empty");
+      return;
+    }
+    if (!window.confirm(`Empty Trash and permanently delete all ${total} item${total === 1 ? "" : "s"}? (You can undo immediately after.)`)) return;
+    const { data } = await api("/api/trash/empty", { method: "POST", body: {} });
+    if (data && data.ok) {
+      const removed = data.removed || [];
+      if (data.undo) state.undo = data.undo;
+      clearSelection({ silent: true });
+      state.folder = "";
+      showToast(
+        removed.length === 1
+          ? `Emptied Trash (1 item) · Undo to restore`
+          : `Emptied Trash (${removed.length} items) · Undo to restore`
+      );
+      await reloadCatalog();
+    } else {
+      showToast((data && data.error) || "Could not empty trash", true);
     }
   }
 
@@ -1362,7 +1544,12 @@
       state.draggingFolders = [];
       els.statusBar.classList.remove("drag-active");
       document.body.classList.remove("has-dragging");
-      if (ids.length > 0 || folders.length > 0) await bulkMoveItems(ids, targetFolder, { folders });
+      if (ids.length > 0 || folders.length > 0) {
+        const hasTrashed = ids.some((id) => isTrashed(state.items.find((it) => it.id === id)))
+          || (inTrashView() && folders.length > 0);
+        if (hasTrashed) await bulkRestoreItems(ids, folders, targetFolder);
+        else await bulkMoveItems(ids, targetFolder, { folders });
+      }
     });
   }
 
@@ -1377,6 +1564,17 @@
   // ---- Hero & Sidebar Rendering ----
 
   function currentHeroConfig() {
+    if (inTrashView()) {
+      const baseCfg = HERO_THEMES.__trash__;
+      if (state.folder) {
+        return {
+          ...baseCfg,
+          label: state.folder.split("/").pop() || state.folder,
+          desc: `Deleted folder inside Trash · drag out to Home or a folder to restore.`,
+        };
+      }
+      return baseCfg;
+    }
     if (state.folder) {
       const root = rootFolderOf(state.folder);
       const baseCfg = HERO_THEMES[root] || HERO_THEMES[""];
@@ -1425,7 +1623,39 @@
 
     // Breadcrumbs / Title
     els.breadcrumbs.innerHTML = "";
-    if (!state.folder) {
+    if (inTrashView()) {
+      if (!state.folder) {
+        els.breadcrumbs.appendChild(h("h1", { className: "hero-title", id: "heroTitle" }, "Trash"));
+      } else {
+        els.breadcrumbs.appendChild(
+          h("button", {
+            type: "button",
+            className: "hero-crumb",
+            title: "Back to Trash",
+            onClick: () => selectSmart("trash"),
+          }, "Trash")
+        );
+        const parts = state.folder.split("/").filter(Boolean);
+        let acc = "";
+        parts.forEach((part, idx) => {
+          acc = acc ? `${acc}/${part}` : part;
+          const target = acc;
+          els.breadcrumbs.appendChild(h("span", { className: "hero-crumb-sep", "aria-hidden": "true" }, "/"));
+          if (idx === parts.length - 1) {
+            els.breadcrumbs.appendChild(h("h1", { className: "hero-title", id: "heroTitle" }, part));
+          } else {
+            els.breadcrumbs.appendChild(
+              h("button", {
+                type: "button",
+                className: "hero-crumb",
+                title: `Go to ${target} in Trash`,
+                onClick: () => selectFolder(target, { stayInTrash: true }),
+              }, part)
+            );
+          }
+        });
+      }
+    } else if (!state.folder) {
       els.breadcrumbs.appendChild(h("h1", { className: "hero-title", id: "heroTitle" }, cfg.label));
     } else {
       els.breadcrumbs.appendChild(
@@ -1457,8 +1687,8 @@
       });
     }
 
-    // Description row + borderless edit button (NEVER shown for Home / smart views)
-    const canEditDesc = Boolean(state.folder && state.serverOnline);
+    // Description row + borderless edit button (NEVER shown for Home / smart views / Trash)
+    const canEditDesc = Boolean(!inTrashView() && state.folder && state.serverOnline);
     if (state.editingHeroDesc && canEditDesc) {
       els.heroDesc.hidden = true;
       els.heroEditBtn.hidden = true;
@@ -1475,12 +1705,14 @@
     if (kind === "all") return svgIcon(["M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"], 14);
     if (kind === "highlight") return svgIcon(["M12 2l3.1 6.3 6.9 1-5 4.8 1.2 6.9-6.2-3.3L5.8 21 7 14.1 2 9.3l6.9-1L12 2z"], 14);
     if (kind === "recent") return svgIcon(["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"], 14);
+    if (kind === "trash") return svgIcon(["M3 6h18", "M8 6V4h8v2", "M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14", "M10 11v6", "M14 11v6"], 14);
     if (kind === "priv-shown") return svgIcon(["M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7Z", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"], 14);
     return svgIcon(["M10.7 5.1A10.4 10.4 0 0 1 12 5c6.2 0 10 7 10 7a13 13 0 0 1-1.7 2.7", "M6.6 6.6A13.5 13.5 0 0 0 2 12s3.8 7 10 7a9.7 9.7 0 0 0 5.4-1.6", "M2 2l20 20"], 14);
   }
 
   function renderSidebar() {
-    const base = getVisibleItems();
+    const base = getActiveItems();
+    const trashItems = getTrashItems();
     const highlightCnt = getHighlightItems(base).length;
     const recentCnt = Math.min(RECENT_LIMIT, base.length);
     const hasPrivate = state.items.some((it) => Boolean(it.nsfw));
@@ -1492,17 +1724,40 @@
       { id: "recent", label: "Recently Added", cnt: recentCnt },
     ];
     for (const r of smartRows) {
-      els.sbSmart.appendChild(
-        h("button", {
-          type: "button",
-          className: `sb-row${!state.folder && state.smart === r.id ? " active" : ""}`,
-          onClick: () => selectSmart(r.id),
-        }, [
-          h("span", { className: "sb-ico" }, smartIconSvg(r.id)),
-          h("span", { className: "sb-lbl" }, r.label),
-          h("span", { className: "sb-cnt" }, String(r.cnt)),
-        ])
-      );
+      const row = h("button", {
+        type: "button",
+        className: `sb-row${!state.folder && state.smart === r.id ? " active" : ""}`,
+        title: r.id === "all" && inTrashView() ? "Home · drop trashed items here to restore" : undefined,
+        onClick: () => selectSmart(r.id),
+      }, [
+        h("span", { className: "sb-ico" }, smartIconSvg(r.id)),
+        h("span", { className: "sb-lbl" }, r.label),
+        h("span", { className: "sb-cnt" }, String(r.cnt)),
+      ]);
+      if (r.id === "all" && state.serverOnline) {
+        row.addEventListener("dragover", (e) => {
+          if (!inTrashView() || !hasDraggedPayload(e)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          row.classList.add("drop-target");
+        });
+        row.addEventListener("dragleave", (e) => {
+          if (e.relatedTarget && row.contains(e.relatedTarget)) return;
+          row.classList.remove("drop-target");
+        });
+        row.addEventListener("drop", async (e) => {
+          if (!inTrashView()) return;
+          e.preventDefault();
+          row.classList.remove("drop-target");
+          const { ids, folders } = parseDraggedPayload(e);
+          state.draggingIds = [];
+          state.draggingFolders = [];
+          els.statusBar.classList.remove("drag-active");
+          document.body.classList.remove("has-dragging");
+          if (ids.length > 0 || folders.length > 0) await bulkRestoreItems(ids, folders, null);
+        });
+      }
+      els.sbSmart.appendChild(row);
     }
 
     if (hasPrivate || state.serverOnline) {
@@ -1519,7 +1774,7 @@
         h("span", { className: "sb-cnt" }, state.hidePrivate ? "Hidden" : "Shown"),
       ]);
       privRow.addEventListener("dragover", (e) => {
-        if (!state.serverOnline) return;
+        if (!state.serverOnline || inTrashView()) return;
         if (state.draggingIds.length === 0 && !e.dataTransfer?.types?.includes("application/x-bookmarks-items")) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
@@ -1530,7 +1785,7 @@
         privRow.classList.remove("drop-target");
       });
       privRow.addEventListener("drop", async (e) => {
-        if (!state.serverOnline) return;
+        if (!state.serverOnline || inTrashView()) return;
         e.preventDefault();
         privRow.classList.remove("drop-target");
         const ids = parseDraggedIds(e);
@@ -1555,6 +1810,44 @@
       els.sbSmart.appendChild(privRow);
     }
 
+    // Trash special folder right under Private
+    const trashRow = h("button", {
+      type: "button",
+      className: `sb-row is-trash${inTrashView() ? " active" : ""}`,
+      title: state.serverOnline
+        ? "Trash · drop items or folders here to trash them (kept for 30 days)"
+        : "Trash (items kept for 30 days)",
+      onClick: () => selectSmart("trash"),
+    }, [
+      h("span", { className: "sb-ico" }, smartIconSvg("trash")),
+      h("span", { className: "sb-lbl" }, "Trash"),
+      h("span", { className: "sb-cnt" }, String(trashItems.length)),
+    ]);
+    if (state.serverOnline) {
+      trashRow.addEventListener("dragover", (e) => {
+        if (inTrashView() || !hasDraggedPayload(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        trashRow.classList.add("drop-target");
+      });
+      trashRow.addEventListener("dragleave", (e) => {
+        if (e.relatedTarget && trashRow.contains(e.relatedTarget)) return;
+        trashRow.classList.remove("drop-target");
+      });
+      trashRow.addEventListener("drop", async (e) => {
+        if (inTrashView()) return;
+        e.preventDefault();
+        trashRow.classList.remove("drop-target");
+        const { ids, folders } = parseDraggedPayload(e);
+        state.draggingIds = [];
+        state.draggingFolders = [];
+        els.statusBar.classList.remove("drag-active");
+        document.body.classList.remove("has-dragging");
+        if (ids.length > 0 || folders.length > 0) await bulkTrashItems(ids, folders);
+      });
+    }
+    els.sbSmart.appendChild(trashRow);
+
     // Folders list (comfortable spacing + aligned right-edge numbers)
     const rootBuckets = new Map();
     for (const it of base) {
@@ -1571,13 +1864,14 @@
 
     els.sbFolderCount.textContent = String(rootNames.length);
     els.sbFolders.innerHTML = "";
-    const activeRoot = rootFolderOf(state.folder);
+    const activeRoot = inTrashView() ? "" : rootFolderOf(state.folder);
 
     for (const root of rootNames) {
       const st = folderStyleFor(root);
+      const isRootActive = !inTrashView() && state.folder === root;
       const row = h("button", {
         type: "button",
-        className: `sb-row has-chip${state.folder === root ? " active" : ""}${state.selectedFolders.has(root) ? " is-selected" : ""}`,
+        className: `sb-row has-chip${isRootActive ? " active" : ""}${!inTrashView() && state.selectedFolders.has(root) ? " is-selected" : ""}`,
         draggable: state.serverOnline ? "true" : "false",
         dataset: { folderPath: root },
         title: state.serverOnline ? `${root} (drag to move, ⌘+Click to select, or drop items/folders here)` : root,
@@ -1589,7 +1883,7 @@
             toggleFolderSelection(root, { range: e.shiftKey, scopeEl: els.sbFolders });
             return;
           }
-          state.folder === root ? selectSmart("all") : selectFolder(root);
+          isRootActive ? selectSmart("all") : selectFolder(root);
         },
       }, [
         h("span", { className: "f-ico", style: `background:${st.bg};color:${st.fg}` }, [
@@ -1695,14 +1989,18 @@
   }
 
   function renderSortMenu() {
-    const activeOpt = SORT_OPTIONS.find((o) => o.value === state.sort) || SORT_OPTIONS[0];
+    const opts = getSortOptions();
+    if (!opts.some((o) => o.value === state.sort)) {
+      state.sort = inTrashView() ? "deleted" : "recent";
+    }
+    const activeOpt = opts.find((o) => o.value === state.sort) || opts[0];
     if (els.sortLbl) els.sortLbl.textContent = activeOpt.label;
     if (els.sortBtn) {
       els.sortBtn.title = `Sort: ${activeOpt.label}`;
       els.sortBtn.setAttribute("aria-label", `Sort entries (current: ${activeOpt.label})`);
     }
     els.sortMenu.innerHTML = "";
-    for (const opt of SORT_OPTIONS) {
+    for (const opt of opts) {
       const isActive = state.sort === opt.value;
       els.sortMenu.appendChild(
         h("button", {
@@ -1758,11 +2056,32 @@
     renderSortMenu();
     syncUndoRedoBtns();
 
+    const isTrash = inTrashView();
     const base = getVisibleItems();
     const scopePool = getScopeItems();
     const statNum = els.statNum;
     const statLbl = els.statLbl;
-    if (filtered.length < scopePool.length || (state.folder || state.smart !== "all")) {
+    els.heroStat.classList.toggle("is-trash", isTrash);
+    els.heroStatBookmarkSvg.toggleAttribute("hidden", isTrash);
+    els.heroStatTrashSvg.toggleAttribute("hidden", !isTrash);
+    els.searchInput.placeholder = isTrash ? "Search trash..." : "Search bookmarks...";
+
+    // Swap Undo/Redo pair for Cleanup & Empty trash inside Trash view
+    els.undoPair.hidden = isTrash;
+    els.trashActions.hidden = !isTrash;
+    if (isTrash) {
+      const selCount = state.selectedIds.size + state.selectedFolders.size;
+      const totalTrash = state.items.filter((it) => isTrashed(it)).length;
+      const visTrash = base.length;
+      statNum.textContent = String(visTrash);
+      statLbl.textContent = "In Trash";
+      els.cleanupTrashBtn.disabled = !state.serverOnline || visTrash === 0;
+      els.emptyTrashBtn.disabled = !state.serverOnline || totalTrash === 0;
+      els.cleanupTrashLbl.textContent = selCount > 0 ? `Cleanup (${selCount})` : "Cleanup";
+      els.cleanupTrashBtn.title = selCount > 0
+        ? `Permanently delete ${formatSelectionLabel(state.selectedIds.size, state.selectedFolders.size)}`
+        : `Delete items older than ${TRASH_CLEANUP_DAYS} days`;
+    } else if (filtered.length < scopePool.length || (state.folder || state.smart !== "all")) {
       statNum.innerHTML = "";
       statNum.appendChild(document.createTextNode(String(filtered.length)));
       if (filtered.length < scopePool.length) {
@@ -1808,13 +2127,13 @@
         className: `st-btn${state.statusFilter === key ? " active" : ""}`,
         style: `--c: ${STATUS_HEX[key]}`,
         dataset: { status: key },
-        title: state.serverOnline ? `Filter or drop items here to mark as ${label}` : `Filter by ${label}`,
+        title: isTrash ? `Filter by ${label}` : (state.serverOnline ? `Filter or drop items here to mark as ${label}` : `Filter by ${label}`),
         onClick: () => {
           state.statusFilter = state.statusFilter === key ? "" : key;
           render();
         },
         onDragover: (e) => {
-          if (!state.serverOnline) return;
+          if (!state.serverOnline || isTrash) return;
           if (state.draggingIds.length === 0 && !e.dataTransfer?.types?.includes("application/x-bookmarks-items")) return;
           e.preventDefault();
           e.dataTransfer.dropEffect = "move";
@@ -1822,6 +2141,7 @@
         },
         onDragleave: () => pill.classList.remove("drop-target"),
         onDrop: (e) => {
+          if (isTrash) return;
           e.preventDefault();
           pill.classList.remove("drop-target");
           els.statusBar.classList.remove("drag-active");
@@ -1847,7 +2167,7 @@
         els.activeFilters.appendChild(
           h("span", { className: "selection-pill" }, [
             h("strong", {}, `${formatSelectionLabel(state.selectedIds.size, state.selectedFolders.size)} selected`),
-            " · drag onto a folder, status, or trash",
+            isTrash ? " · drag onto Home or a folder to restore" : " · drag onto a folder, status, or trash",
             h("button", {
               className: "selection-clear-x",
               type: "button",
@@ -1893,20 +2213,16 @@
       els.activeFilters.hidden = true;
     }
 
-    // Power / Trash / Add / Zoom states
+    // Power / Add / Zoom states
     els.shutdownBtn.hidden = !state.serverOnline;
     els.addBtn.disabled = !state.serverOnline;
-    els.trashFab.hidden = !state.serverOnline;
-    els.trashFab.classList.toggle("has-selection", selCount > 0);
-    els.trashFab.title = selCount > 0
-      ? `Delete ${selCount} selected item(s) (⌘⌫ / ⌥⌫)`
-      : "Drag items here or select items to delete (⌘⌫ / ⌥⌫)";
-    els.trashFabCount.hidden = selCount === 0;
-    els.trashFabCount.textContent = String(selCount);
+    els.fabDock.hidden = isTrash;
     els.zoomControl.classList.toggle("is-disabled", state.view === "list");
 
     const folderCount = new Set(base.map((it) => it.folder)).size;
-    els.footerStats.textContent = `${base.length} bookmark${base.length === 1 ? "" : "s"} · ${folderCount} folder${folderCount === 1 ? "" : "s"}`;
+    els.footerStats.textContent = isTrash
+      ? `${base.length} in trash`
+      : `${base.length} bookmark${base.length === 1 ? "" : "s"} · ${folderCount} folder${folderCount === 1 ? "" : "s"}`;
     els.footerMode.textContent = state.serverOnline ? "Local catalog" : "Offline read-only fallback (run main.py for edits)";
   }
 
@@ -1995,8 +2311,13 @@
     const typeMeta = TYPE_META[item.type] || { label: item.type, color: "#64748b" };
     const canonStatus = normalizeStatusKey(item.status);
     const stLabel = statusLabel(canonStatus, item.type);
-    const stDate = formatShortCardDate(latestStatusDate(item));
-    const fullStDate = formatDate(latestStatusDate(item), true);
+    const daysLeft = isTrashed(item) ? trashDaysRemaining(item) : 0;
+    const stDate = isTrashed(item)
+      ? `${daysLeft} day${daysLeft === 1 ? "" : "s"} remaining`
+      : formatShortCardDate(latestStatusDate(item));
+    const fullStDate = isTrashed(item)
+      ? `Deleted ${formatDate(item.trashed_at, true)} · auto-deletes in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`
+      : formatDate(latestStatusDate(item), true);
     const isDiagram = item.thumbnail_kind === "diagram";
     const isBrowserFrame = isArticleSnapshot(item);
     const aspectKind = cardAspectKind(item);
@@ -2063,13 +2384,12 @@
       ]),
     ];
     if (linkChips.length > 0) {
-      metaLeftChildren.push(h("span", { className: "i-sep", "aria-hidden": "true" }, "•"));
       for (const chip of linkChips) metaLeftChildren.push(chip);
     }
 
     const metaEl = h("div", { className: "i-meta" }, [
       h("div", { className: "i-meta-left" }, metaLeftChildren),
-      stDate ? h("span", { className: "i-date", title: fullStDate }, stDate) : null,
+      stDate ? h("span", { className: isTrashed(item) ? "i-date trash-date-chip" : "i-date", title: fullStDate }, stDate) : null,
     ]);
 
     const card = h("article", {
@@ -2100,6 +2420,7 @@
   }
 
   function createFolderTile(folder) {
+    const isTrash = inTrashView();
     const st = folderStyleFor(folder.fullPath);
     const isSelected = state.selectedFolders.has(folder.fullPath);
     const tile = h("button", {
@@ -2107,7 +2428,9 @@
       className: `f-card${isSelected ? " is-selected" : ""}`,
       draggable: state.serverOnline ? "true" : "false",
       dataset: { folderPath: folder.fullPath },
-      title: state.serverOnline ? `${folder.fullPath} (drag to move, ⌘+Click to select, or drop items/folders here)` : folder.fullPath,
+      title: isTrash
+        ? `${folder.fullPath} (drag out to Home or a folder to restore)`
+        : (state.serverOnline ? `${folder.fullPath} (drag to move, ⌘+Click to select, or drop items/folders here)` : folder.fullPath),
       onDragstart: (e) => onFolderDragStart(e, folder.fullPath),
       onDragend: onItemDragEnd,
       onClick: (e) => {
@@ -2116,7 +2439,7 @@
           toggleFolderSelection(folder.fullPath, { range: e.shiftKey, scopeEl: els.catalogContainer });
           return;
         }
-        selectFolder(folder.fullPath);
+        selectFolder(folder.fullPath, { stayInTrash: isTrash });
       },
     }, [
       h("span", { className: "f-card-ico", style: `background:${st.bg};color:${st.fg}` }, [
@@ -2126,7 +2449,7 @@
       h("span", { className: "f-card-cnt" }, String(folder.count)),
       h("span", { className: "f-card-chev", "aria-hidden": "true" }, "›"),
     ]);
-    attachFolderDropHandlers(tile, folder.fullPath);
+    if (!isTrash) attachFolderDropHandlers(tile, folder.fullPath);
     return tile;
   }
 
@@ -2200,7 +2523,7 @@
             h("span", { className: "l-sub" }, [item.year || "", item.meta || item.domain || item.summary || ""].filter(Boolean).join(" · ")),
           ]),
           h("span", { className: `status-badge st-${canonStatus}` }, stLabel),
-          h("span", { className: "l-folder" }, item.folder),
+          h("span", { className: isTrashed(item) ? "l-folder trash-date-chip" : "l-folder" }, isTrashed(item) ? `${trashDaysRemaining(item)} day${trashDaysRemaining(item) === 1 ? "" : "s"} remaining` : item.folder),
           h(
             "span",
             {
@@ -2305,6 +2628,7 @@
 
   function renderDriveView(filtered) {
     const container = els.catalogContainer;
+    const isTrash = inTrashView();
     // Keep folder view structure even when Status / tag / query filters are active!
     const childFolders = getDriveFolders(filtered, state.folder);
     const directFiles = filtered.filter((it) => it.folder === state.folder);
@@ -2321,10 +2645,10 @@
         fFlow.appendChild(createFolderTile(f));
         state.selectableOrder.push({ kind: "folder", key: f.fullPath });
       }
-      if (state.serverOnline) fFlow.appendChild(createNewFolderGhostTile());
+      if (state.serverOnline && !isTrash) fFlow.appendChild(createNewFolderGhostTile());
       fSection.appendChild(fFlow);
       container.appendChild(fSection);
-    } else if (state.serverOnline && filtered.length > 0) {
+    } else if (state.serverOnline && !isTrash && filtered.length > 0) {
       const fSection = h("section", { className: "sec-block sec-block--ghost-only" }, [
         h("div", { className: "sec-head" }, [
           h("span", { className: "sec-title" }, "Folders"),
@@ -2381,12 +2705,21 @@
     state.selectableOrder = [];
 
     if (getVisibleItems().length === 0) {
-      container.appendChild(
-        h("div", { className: "empty-state" }, [
-          h("h3", {}, "Nothing saved yet"),
-          h("p", {}, "Click + Add to save your first bookmark."),
-        ])
-      );
+      if (inTrashView()) {
+        container.appendChild(
+          h("div", { className: "empty-state" }, [
+            h("h3", {}, "Trash is empty"),
+            h("p", {}, "Items you delete stay here for 30 days before auto-deletion."),
+          ])
+        );
+      } else {
+        container.appendChild(
+          h("div", { className: "empty-state" }, [
+            h("h3", {}, "Nothing saved yet"),
+            h("p", {}, "Click + Add to save your first bookmark."),
+          ])
+        );
+      }
       return;
     }
     if (filtered.length === 0) {
@@ -2427,7 +2760,7 @@
           h("button", {
             type: "button",
             className: "sec-title clickable",
-            onClick: () => selectFolder(grp.targetFolder),
+            onClick: () => selectFolder(grp.targetFolder, { stayInTrash: inTrashView() }),
           }, [
             h("span", { className: "dot", style: `background: ${folderColor(grp.targetFolder)}; width: 8px; height: 8px;` }),
             grp.label,
@@ -3210,7 +3543,7 @@
     return section;
   }
 
-  function syncModalTopbar(isEdit) {
+  function syncModalTopbar(isEdit, isTrashedItem = false) {
     els.modalPrev.hidden = isEdit;
     els.modalNext.hidden = isEdit;
     els.modalClose.hidden = isEdit;
@@ -3219,8 +3552,8 @@
       els.modalRefreshBtn.hidden = true;
       els.modalEditBtn.hidden = true;
     } else {
-      els.modalRefreshBtn.hidden = !state.serverOnline;
-      els.modalEditBtn.hidden = !state.serverOnline;
+      els.modalRefreshBtn.hidden = !state.serverOnline || isTrashedItem;
+      els.modalEditBtn.hidden = !state.serverOnline || isTrashedItem;
     }
     els.modalEditLeft.hidden = !isEdit;
     els.modalEditRight.hidden = !isEdit;
@@ -4144,7 +4477,7 @@
       return;
     }
 
-    syncModalTopbar(false);
+    syncModalTopbar(false, isTrashed(item));
     const typeMeta = TYPE_META[item.type] || { label: item.type, color: "#64748b" };
     const canonStatus = normalizeStatusKey(item.status);
     const stLabel = statusLabel(canonStatus, item.type);
@@ -4170,12 +4503,39 @@
     ]);
 
     const progressSection = buildProgressSection(item);
+    const trashedBanner = isTrashed(item)
+      ? h("div", { className: "modal-trash-banner" }, [
+          h("span", {}, `Deleted ${formatDate(item.trashed_at, true)} · auto-deletes in ${trashDaysRemaining(item)} day${trashDaysRemaining(item) === 1 ? "" : "s"}`),
+          state.serverOnline
+            ? h("div", { className: "modal-trash-banner-actions" }, [
+                h("button", {
+                  type: "button",
+                  className: "mini-btn pill-btn",
+                  onClick: async () => {
+                    closeModal();
+                    await bulkRestoreItems([item.id], [], null);
+                  },
+                }, "Restore"),
+                h("button", {
+                  type: "button",
+                  className: "mini-btn pill-btn",
+                  onClick: async () => {
+                    if (!window.confirm(`Permanently delete "${item.title}"? (You can undo immediately after.)`)) return;
+                    closeModal();
+                    await bulkRemoveItems([item.id], []);
+                  },
+                }, "Delete forever"),
+              ])
+            : null,
+        ])
+      : null;
 
     const info = h("div", { className: "modal-info" }, [
+      trashedBanner,
       h("div", { className: "modal-eyebrow" }, [
         h("span", { className: "info-chip" }, [h("span", { className: "dot", style: `background: ${typeMeta.color}; width: 6px; height: 6px;` }), typeMeta.label]),
         h("span", { className: `info-chip st-${canonStatus}` }, stLabel),
-        h("button", { type: "button", className: "info-chip clickable", onClick: () => { closeModal(); selectFolder(item.folder); } }, item.folder),
+        h("button", { type: "button", className: "info-chip clickable", onClick: () => { closeModal(); selectFolder(item.folder, { stayInTrash: isTrashed(item) }); } }, item.folder),
         link ? h("a", itemLinkProps(item, link, { className: "info-chip source-link-chip", title: link }), [sourceLabel, svgIcon(["M7 17L17 7", "M8 7h9v9"], 11)]) : null,
       ]),
       h("h2", { className: "modal-title", id: "modalTitle" }, item.title),
@@ -4477,15 +4837,35 @@
     else showToast(data.error || "Nothing to redo", true);
   }
 
-  function deleteSelectedWithConfirm() {
+  function deleteSelectedWithConfirm({ permanent = false } = {}) {
     if (!state.serverOnline || (state.selectedIds.size === 0 && state.selectedFolders.size === 0)) return;
     const ids = Array.from(state.selectedIds);
     const folders = Array.from(state.selectedFolders);
     const label = formatSelectionLabel(ids.length, folders.length);
+    if (inTrashView()) {
+      if (permanent) {
+        if (folders.length === 0 && ids.length === 1) {
+          bulkRemoveItems(ids, folders);
+        } else if (window.confirm(`Permanently delete ${label} from Trash? (You can undo immediately after.)`)) {
+          bulkRemoveItems(ids, folders);
+        }
+      } else {
+        bulkRestoreItems(ids, folders, null);
+      }
+      return;
+    }
+    if (permanent) {
+      if (folders.length === 0 && ids.length === 1) {
+        bulkRemoveItems(ids, folders);
+      } else if (window.confirm(`Permanently delete ${label} (including all items inside selected folders)? (You can undo immediately after.)`)) {
+        bulkRemoveItems(ids, folders);
+      }
+      return;
+    }
     if (folders.length === 0 && ids.length === 1) {
-      bulkRemoveItems(ids, folders);
-    } else if (window.confirm(`Delete ${label} (including all items inside selected folders)? (You can undo immediately after.)`)) {
-      bulkRemoveItems(ids, folders);
+      bulkTrashItems(ids, folders);
+    } else if (window.confirm(`Move ${label} (including all items inside selected folders) to Trash?`)) {
+      bulkTrashItems(ids, folders);
     }
   }
 
@@ -4601,33 +4981,9 @@
       }
     });
 
-    // Trash FAB (click + drop)
-    els.trashFab.addEventListener("click", () => {
-      if (state.selectedIds.size === 0 && state.selectedFolders.size === 0) { showToast("Select items or folders, or drag them here to delete"); return; }
-      deleteSelectedWithConfirm();
-    });
-    els.trashFab.addEventListener("dragover", (e) => {
-      if (!state.serverOnline) return;
-      if (!hasDraggedPayload(e)) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "move";
-      els.trashFab.classList.add("drop-target");
-    });
-    els.trashFab.addEventListener("dragleave", (e) => {
-      if (e.relatedTarget && els.trashFab.contains(e.relatedTarget)) return;
-      els.trashFab.classList.remove("drop-target");
-    });
-    els.trashFab.addEventListener("drop", (e) => {
-      if (!state.serverOnline) return;
-      e.preventDefault();
-      els.trashFab.classList.remove("drop-target");
-      els.statusBar.classList.remove("drag-active");
-      document.body.classList.remove("has-dragging");
-      const { ids, folders } = parseDraggedPayload(e);
-      state.draggingIds = [];
-      state.draggingFolders = [];
-      bulkRemoveItems(ids, folders);
-    });
+    // Trash action buttons (Cleanup & Empty trash)
+    els.cleanupTrashBtn.addEventListener("click", handleCleanupTrash);
+    els.emptyTrashBtn.addEventListener("click", handleEmptyTrash);
 
     els.searchInput.addEventListener("input", () => {
       state.query = els.searchInput.value;
@@ -4741,11 +5097,11 @@
         return;
       }
       if (!inField && els.detailModal.hidden && els.addModal.hidden) {
-        if ((e.metaKey || e.altKey) && (e.key === "Backspace" || e.key === "Delete") && (state.selectedIds.size > 0 || state.selectedFolders.size > 0) && state.serverOnline) {
-          e.preventDefault(); deleteSelectedWithConfirm(); return;
+        if (e.metaKey && (e.key === "Backspace" || e.key === "Delete") && (state.selectedIds.size > 0 || state.selectedFolders.size > 0) && state.serverOnline) {
+          e.preventDefault(); deleteSelectedWithConfirm({ permanent: e.altKey }); return;
         }
         if (e.key === "/") { e.preventDefault(); els.searchInput.focus(); return; }
-        if (e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !e.altKey && state.serverOnline) {
+        if (e.key.toLowerCase() === "n" && !e.metaKey && !e.ctrlKey && !e.altKey && state.serverOnline && !inTrashView()) {
           e.preventDefault(); openAddModal(); return;
         }
       }

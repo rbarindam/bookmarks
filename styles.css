@@ -348,6 +348,51 @@ a {
   font-weight: 600;
 }
 
+.sb-row.is-trash {
+  color: color-mix(in srgb, var(--danger) 78%, var(--ink-2));
+}
+
+.sb-row.is-trash .sb-ico,
+.sb-row.is-trash .sb-lbl,
+.sb-row.is-trash .sb-cnt {
+  color: color-mix(in srgb, var(--danger) 78%, var(--ink-2));
+}
+
+.sb-row.is-trash:hover {
+  background: color-mix(in srgb, var(--danger) 9%, var(--surface-hover));
+  color: color-mix(in srgb, var(--danger) 88%, var(--ink));
+}
+
+.sb-row.is-trash:hover .sb-ico,
+.sb-row.is-trash:hover .sb-lbl,
+.sb-row.is-trash:hover .sb-cnt {
+  color: color-mix(in srgb, var(--danger) 88%, var(--ink));
+}
+
+.sb-row.is-trash.active {
+  background: color-mix(in srgb, var(--danger) 13%, transparent);
+  color: color-mix(in srgb, var(--danger) 90%, var(--ink));
+  font-weight: 600;
+}
+
+.sb-row.is-trash.active .sb-ico,
+.sb-row.is-trash.active .sb-lbl,
+.sb-row.is-trash.active .sb-cnt {
+  color: color-mix(in srgb, var(--danger) 90%, var(--ink));
+}
+
+.sb-row.is-trash.drop-target {
+  background: color-mix(in srgb, var(--danger) 18%, var(--surface));
+  color: var(--danger);
+  box-shadow: inset 0 0 0 1.5px var(--danger);
+}
+
+.sb-row.is-trash.drop-target .sb-ico,
+.sb-row.is-trash.drop-target .sb-lbl,
+.sb-row.is-trash.drop-target .sb-cnt {
+  color: var(--danger);
+}
+
 .sb-row.is-authenticating {
   opacity: 0.65;
   cursor: wait;
@@ -1076,6 +1121,94 @@ textarea::placeholder {
 .u-btn:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--ink);
+}
+
+/* Trash action buttons (Cleanup & Empty trash) replacing Undo/Redo inside Trash */
+.trash-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.trash-act-btn {
+  height: var(--ctrl-h);
+  padding: 0 13px 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--search-bg);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  transition: background 110ms ease, color 110ms ease, border-color 110ms ease, opacity 110ms ease;
+}
+
+.trash-act-btn svg {
+  flex-shrink: 0;
+}
+
+.trash-act-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.trash-act-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.trash-act-btn.is-danger {
+  color: color-mix(in srgb, var(--danger) 85%, var(--ink-2));
+  border-color: color-mix(in srgb, var(--danger) 28%, var(--glass-border));
+}
+
+.trash-act-btn.is-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+  color: var(--danger);
+}
+
+.hero-stat.is-trash .hero-stat-ico {
+  color: color-mix(in srgb, var(--danger) 82%, var(--ink-2));
+}
+
+.trash-date-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--danger) 80%, var(--ink-2));
+}
+
+.modal-trash-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 26%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  color: color-mix(in srgb, var(--danger) 85%, var(--ink));
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.modal-trash-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .u-btn:disabled {
@@ -2205,7 +2338,7 @@ body.has-dragging .f-card--ghost {
   color: var(--ink-3);
 }
 
-/* ---------------- FLOATING BOTTOM-RIGHT DOCK (+ Add, then circular red Trash) ---------------- */
+/* ---------------- FLOATING BOTTOM-RIGHT DOCK (+ Add) ---------------- */
 .fab-dock {
   position: fixed;
   right: 22px;
@@ -2248,57 +2381,6 @@ body.has-dragging .f-card--ghost {
 
 .fab-add:hover:not(:disabled) {
   filter: brightness(1.06);
-}
-
-.fab-trash {
-  position: relative;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
-  background: color-mix(in srgb, var(--danger) 11%, var(--surface));
-  color: var(--danger);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-pill);
-}
-
-.fab-trash:hover:not(:disabled),
-.fab-trash.has-selection {
-  border-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 19%, var(--surface));
-}
-
-body.has-dragging .fab-trash {
-  border-style: dashed;
-  border-color: var(--danger);
-  transform: scale(1.06);
-}
-
-.fab-trash.drop-target {
-  border-style: solid !important;
-  border-color: var(--danger) !important;
-  background: color-mix(in srgb, var(--danger) 28%, var(--surface));
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 22%, transparent), var(--shadow-pill);
-  transform: scale(1.1);
-}
-
-.fab-count {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--danger);
-  color: #ffffff;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
 }
 
 /* =========================================================

@@ -154,7 +154,7 @@
                 <div class="sort-menu" id="sortMenu" role="menu" aria-label="Sort options" hidden></div>
               </div>
 
-              <div class="undo-pair" role="group" aria-label="Undo and redo">
+              <div class="undo-pair" id="undoPair" role="group" aria-label="Undo and redo">
                 <button class="u-btn" id="undoBtn" type="button" title="Nothing to undo (⌘Z)" aria-label="Undo" disabled>
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M3 7v6h6"/>
@@ -168,13 +168,49 @@
                   </svg>
                 </button>
               </div>
+
+              <div class="trash-actions" id="trashActions" role="group" aria-label="Trash actions" hidden>
+                <button class="trash-act-btn" id="cleanupTrashBtn" type="button" title="Delete items older than 5 days" aria-label="Cleanup trash">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19.8 2.8l-3.4 6.2"/>
+                    <path d="M11.6 8.2a2 2 0 0 1 2.7-.8l5.5 3a2 2 0 0 1 .8 2.7l-.5.9-9.1-4.9z" fill="currentColor" stroke="none"/>
+                    <path d="M11.2 10.6C9.4 13.6 6.8 15.2 3.2 15.8c2.6 2.8 6.4 4.8 10.8 5.2 1.6-2 3.2-4.6 4.4-7.2"/>
+                    <path d="M7.6 18.6l1.3-2.2"/>
+                    <path d="M11 20.1l1.4-2.6"/>
+                    <circle cx="4.5" cy="9" r="1.4" fill="currentColor" stroke="none"/>
+                    <circle cx="7.4" cy="11.4" r="1.1" fill="currentColor" stroke="none"/>
+                    <circle cx="3.8" cy="12.6" r="0.95" fill="currentColor" stroke="none"/>
+                  </svg>
+                  <span id="cleanupTrashLbl">Cleanup</span>
+                </button>
+                <button class="trash-act-btn is-danger" id="emptyTrashBtn" type="button" title="Empty entire trash bin" aria-label="Empty trash">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <g transform="rotate(150 10.5 11.5)">
+                      <path d="M5 7.5h11"/>
+                      <path d="M5.8 7.5l.8 9a1.5 1.5 0 0 0 1.5 1.3h4.8a1.5 1.5 0 0 0 1.5-1.3l.8-9"/>
+                      <path d="M8.8 10.5v4.5"/>
+                      <path d="M12.2 10.5v4.5"/>
+                    </g>
+                    <path d="M17.3 12.2v9.2"/>
+                    <path d="M17.3 15.6h2v2.8h-2"/>
+                  </svg>
+                  <span>Empty trash</span>
+                </button>
+              </div>
             </div>
           </div>
 
           <div class="hero-stat" id="heroStat">
-            <span class="hero-stat-ico" aria-hidden="true">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+            <span class="hero-stat-ico" id="heroStatIco" aria-hidden="true">
+              <svg id="heroStatBookmarkSvg" width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M6 3h12a2 2 0 0 1 2 2v16l-8-4.5L4 21V5a2 2 0 0 1 2-2z"/>
+              </svg>
+              <svg id="heroStatTrashSvg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+                <path d="M3 6h18"/>
+                <path d="M8 6V4h8v2"/>
+                <path d="M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/>
+                <path d="M10 11v6"/>
+                <path d="M14 11v6"/>
               </svg>
             </span>
             <div class="hero-stat-text">
@@ -198,23 +234,13 @@
     </main>
   </div>
 
-  <!-- Floating bottom-right action dock: + Add, then circular red Trash right next to it -->
+  <!-- Floating bottom-right action dock (+ Add) -->
   <div class="fab-dock" id="fabDock">
     <button class="fab-btn fab-add" id="addBtn" type="button" title="Add bookmark (N / Ctrl+N)">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
         <path d="M12 5v14M5 12h14"/>
       </svg>
       <span>Add</span>
-    </button>
-    <button class="fab-btn fab-trash" id="trashFab" type="button" title="Drag items here or select items to delete (⌘⌫ / ⌥⌫)" aria-label="Trash selected items" hidden>
-      <svg width="15.5" height="15.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M3 6h18"/>
-        <path d="M8 6V4h8v2"/>
-        <path d="M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/>
-        <path d="M10 11v6"/>
-        <path d="M14 11v6"/>
-      </svg>
-      <span class="fab-count" id="trashFabCount" hidden>0</span>
     </button>
   </div>
 

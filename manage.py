@@ -55,6 +55,9 @@ ENTRIES_PATH = DATA_DIR / "entries.json"
 CATALOG_JS_PATH = DATA_DIR / "catalog.js"
 THUMBNAILS_DIR = STORAGE_DIR / "assets" / "thumbnails"
 PRIVATE_THUMBNAILS_DIR = THUMBNAILS_DIR / ".private"
+TRASH_THUMBNAILS_DIR = THUMBNAILS_DIR / ".trash"
+TRASH_RETENTION_DAYS = 30
+TRASH_CLEANUP_DAYS = 5
 UNDO_DIR = DATA_DIR / "undo"
 MAX_UNDO_SNAPSHOTS = 10
 CATALOG_VERSION = 3
@@ -1458,6 +1461,33 @@ def is_nsfw_folder(folder: str) -> bool:
     return any(seg.lower() in NSFW_SEGMENTS for seg in folder.split("/"))
 
 
+def is_trashed(item: Dict[str, Any]) -> bool:
+    return bool(str(item.get("trashed_at") or "").strip())
+
+
+def _parse_iso_dt(raw: Any) -> Optional[datetime]:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.now().astimezone().tzinfo)
+    return dt
+
+
+def _trash_age_days(item: Dict[str, Any], now_dt: Optional[datetime] = None) -> Optional[float]:
+    dt = _parse_iso_dt(item.get("trashed_at"))
+    if dt is None:
+        return None
+    ref = now_dt or datetime.now().astimezone()
+    return (ref - dt).total_seconds() / 86400.0
+
+
 def compute_item_id(
     title: str,
     item_type: str,
@@ -1846,7 +1876,8 @@ def _restore_stack_entry(entry: Dict[str, Any]) -> Tuple[Optional[List[Dict[str,
             bak.unlink()
     snap_path.unlink()
     restored_items = data.get("items") or []
-    # If restoring reverses a privacy toggle, move the thumbnail file back to match the restored path.
+    # If restoring reverses a privacy or trash toggle, move the thumbnail file back to match the restored path.
+    thumb_dirs = (THUMBNAILS_DIR, PRIVATE_THUMBNAILS_DIR, TRASH_THUMBNAILS_DIR)
     for it in restored_items:
         rel = str(it.get("thumbnail") or "")
         if not rel or rel.startswith(("http://", "https://")):
@@ -1854,11 +1885,14 @@ def _restore_stack_entry(entry: Dict[str, Any]) -> Tuple[Optional[List[Dict[str,
         target = resolve_storage_path(rel)
         if target.exists() or THUMBNAILS_DIR.resolve() not in target.parents:
             continue
-        alt_dir = THUMBNAILS_DIR if target.parent.resolve() == PRIVATE_THUMBNAILS_DIR.resolve() else PRIVATE_THUMBNAILS_DIR
-        alt_path = alt_dir / target.name
-        if alt_path.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(alt_path), str(target))
+        for alt_dir in thumb_dirs:
+            if alt_dir.resolve() == target.parent.resolve():
+                continue
+            alt_path = alt_dir / target.name
+            if alt_path.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(alt_path), str(target))
+                break
     return restored_items, int(data.get("version") or CATALOG_VERSION), None
 
 
@@ -1956,15 +1990,21 @@ def find_existing_item(
                 return item
     if external_id:
         for item in items:
+            if is_trashed(item):
+                continue
             if item.get("external_id") and item.get("external_id") == external_id:
                 return item
     if normalized_url:
         for item in items:
+            if is_trashed(item):
+                continue
             if item.get("normalized_url") and item.get("normalized_url") == normalized_url:
                 return item
     title_key = normalize_title_key(title)
     if title_key:
         for item in items:
+            if is_trashed(item):
+                continue
             if item.get("type") != item_type:
                 continue
             if normalize_title_key(item.get("title", "")) != title_key:
@@ -2062,9 +2102,11 @@ def resolve_target(
 
 
 def _collapse_single_anime_subfolders(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Collapse lonely single-item Anime/<Franchise> subfolders back to Anime."""
+    """Collapse lonely single-item Anime/<Franchise> subfolders back to Anime (ignoring trashed items)."""
     counts: Dict[str, List[Dict[str, Any]]] = {}
     for it in items:
+        if is_trashed(it):
+            continue
         counts.setdefault(it["folder"], []).append(it)
     moved: List[Dict[str, Any]] = []
     for folder, group in sorted(counts.items()):
@@ -2345,7 +2387,7 @@ def aspect_from_dimensions(dims: Optional[Tuple[int, int]], default: str) -> str
 
 def iter_all_thumbnail_files() -> List[Path]:
     files: List[Path] = []
-    for base in (THUMBNAILS_DIR, PRIVATE_THUMBNAILS_DIR):
+    for base in (THUMBNAILS_DIR, PRIVATE_THUMBNAILS_DIR, TRASH_THUMBNAILS_DIR):
         if not base.exists():
             continue
         for f in sorted(base.iterdir()):
@@ -2355,13 +2397,18 @@ def iter_all_thumbnail_files() -> List[Path]:
 
 
 def sync_item_thumbnail_location(item: Dict[str, Any]) -> bool:
-    """Ensure an item's thumbnail lives in .private/ when nsfw=True, and root thumbnails/ otherwise."""
+    """Ensure an item's thumbnail lives in .trash/ when trashed, .private/ when nsfw=True, and root thumbnails/ otherwise."""
     thumb = str(item.get("thumbnail") or "").strip()
     if not thumb or thumb.startswith(("http://", "https://")):
         return False
     src = resolve_storage_path(thumb)
     thumbs_root = THUMBNAILS_DIR.resolve()
-    target_dir = (PRIVATE_THUMBNAILS_DIR if item.get("nsfw") else THUMBNAILS_DIR).resolve()
+    if is_trashed(item):
+        target_dir = TRASH_THUMBNAILS_DIR.resolve()
+    elif item.get("nsfw"):
+        target_dir = PRIVATE_THUMBNAILS_DIR.resolve()
+    else:
+        target_dir = THUMBNAILS_DIR.resolve()
     dest = target_dir / src.name
     expected_rel = sanitize_relative_path(dest)
 
@@ -2383,7 +2430,7 @@ def sync_item_thumbnail_location(item: Dict[str, Any]) -> bool:
 
 def remove_old_item_thumbnails(item_id: str, keep_path: Optional[Path] = None) -> None:
     keep_resolved = keep_path.resolve() if keep_path else None
-    for base in (THUMBNAILS_DIR, PRIVATE_THUMBNAILS_DIR):
+    for base in (THUMBNAILS_DIR, PRIVATE_THUMBNAILS_DIR, TRASH_THUMBNAILS_DIR):
         if not base.exists():
             continue
         for candidate in base.glob(f"{item_id}.*"):
@@ -7315,14 +7362,15 @@ def cmd_verify(_args: argparse.Namespace) -> int:
             errors.append(f"Duplicate id: {iid}")
         seen_ids.add(iid)
 
+        trashed = is_trashed(it)
         nurl = it.get("normalized_url") or ""
-        if nurl:
+        if nurl and not trashed:
             if nurl in seen_urls:
                 errors.append(f"Duplicate normalized URL between '{seen_urls[nurl]}' and '{iid}': {nurl}")
             seen_urls[nurl] = iid
 
         ext_id = it.get("external_id") or ""
-        if ext_id:
+        if ext_id and not trashed:
             if ext_id in seen_ext:
                 errors.append(f"Duplicate external_id between '{seen_ext[ext_id]}' and '{iid}': {ext_id}")
             seen_ext[ext_id] = iid
@@ -7330,7 +7378,8 @@ def cmd_verify(_args: argparse.Namespace) -> int:
         folder = it.get("folder") or ""
         if not folder or "//" in folder or folder.startswith("/") or folder.endswith("/"):
             errors.append(f"Invalid folder path on '{iid}': '{folder}'")
-        folder_counts[folder] = folder_counts.get(folder, 0) + 1
+        if not trashed:
+            folder_counts[folder] = folder_counts.get(folder, 0) + 1
 
         thumb = it.get("thumbnail") or ""
         if not thumb:
@@ -7346,9 +7395,14 @@ def cmd_verify(_args: argparse.Namespace) -> int:
             else:
                 referenced_files.add(tpath)
                 in_private = tpath.parent.resolve() == PRIVATE_THUMBNAILS_DIR.resolve()
-                if bool(it.get("nsfw")) and not in_private:
+                in_trash = tpath.parent.resolve() == TRASH_THUMBNAILS_DIR.resolve()
+                if trashed and not in_trash:
+                    warnings.append(f"Trashed item '{iid}' thumbnail is not in assets/thumbnails/.trash/: {thumb}")
+                elif not trashed and in_trash:
+                    warnings.append(f"Active item '{iid}' thumbnail is inside assets/thumbnails/.trash/: {thumb}")
+                elif not trashed and bool(it.get("nsfw")) and not in_private:
                     warnings.append(f"Private item '{iid}' thumbnail is not in assets/thumbnails/.private/: {thumb}")
-                elif not bool(it.get("nsfw")) and in_private:
+                elif not trashed and not bool(it.get("nsfw")) and in_private:
                     warnings.append(f"Non-private item '{iid}' thumbnail is inside assets/thumbnails/.private/: {thumb}")
                 if it.get("thumbnail_source") == "fallback-svg":
                     warnings.append(f"'{iid}' ({it['title']}) currently uses a fallback SVG thumbnail.")
@@ -7437,6 +7491,8 @@ def cmd_organize(args: argparse.Namespace) -> int:
 
     # 1. Normalize any legacy root prefixes (Wishlist/..., Bookmarks/...)
     for it in items:
+        if is_trashed(it):
+            continue
         cur_f = it.get("folder") or ""
         parts = cur_f.split("/")
         if parts and parts[0].lower() in LEGACY_ROOT_PREFIXES:
@@ -7450,6 +7506,8 @@ def cmd_organize(args: argparse.Namespace) -> int:
     # 2. Collapse lonely single-item Anime/<Franchise> subfolders back to Anime
     counts: Dict[str, List[Dict[str, Any]]] = {}
     for it in items:
+        if is_trashed(it):
+            continue
         target_f = it["folder"]
         if args.dry_run:
             hit = next((m for m in moved if m["id"] == it["id"]), None)
@@ -8007,35 +8065,18 @@ def _dedupe_top_folders(folders: Sequence[str]) -> List[str]:
     return result
 
 
-def remove_items_by_ids(
-    item_ids: Sequence[str],
+def _delete_items_permanently(
+    items: List[Dict[str, Any]],
+    to_remove: List[Dict[str, Any]],
+    label: str,
     *,
     keep_empty_parent: bool = False,
-    folders: Optional[Sequence[str]] = None,
+    record_undo: bool = True,
 ) -> Dict[str, Any]:
-    """Programmatically remove one or more entries (and/or whole folders) with a single undo snapshot."""
-    ensure_catalog_files()
-    want = set(i for i in item_ids if i)
-    top_folders = _dedupe_top_folders(folders or [])
-    if not want and not top_folders:
-        return {"ok": True, "status": "unchanged", "removed": [], "item_count": len(load_catalog()["items"])}
-    items_before = load_catalog()["items"]
-    items = load_catalog()["items"]
-    to_remove = [
-        it for it in items
-        if it["id"] in want or (top_folders and _match_folder_prefix(it.get("folder") or "", top_folders))
-    ]
-    if not to_remove:
-        return {"ok": True, "status": "not-found", "removed": [], "item_count": len(items)}
-
+    """Delete exact item records permanently, removing thumbnails from disk."""
     thumbs = [it.get("thumbnail") or "" for it in to_remove if it.get("thumbnail")]
-    if top_folders and not want and len(top_folders) == 1:
-        label = f"Remove folder '{top_folders[0]}' ({len(to_remove)} item(s))"
-    elif len(to_remove) == 1:
-        label = f"Remove '{to_remove[0]['title']}'"
-    else:
-        label = f"Remove {len(to_remove)} items"
-    push_undo_snapshot(label, items_before, backup_thumbs=thumbs)
+    if record_undo:
+        push_undo_snapshot(label, items, backup_thumbs=thumbs)
 
     remove_ids = {it["id"] for it in to_remove}
     kept = [it for it in items if it["id"] not in remove_ids]
@@ -8059,6 +8100,217 @@ def remove_items_by_ids(
         "item_count": len(kept),
         "undo": get_undo_info(),
     }
+
+
+def remove_items_by_ids(
+    item_ids: Sequence[str],
+    *,
+    keep_empty_parent: bool = False,
+    folders: Optional[Sequence[str]] = None,
+    only_trashed: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Programmatically remove one or more entries (and/or whole folders) permanently with a single undo snapshot."""
+    ensure_catalog_files()
+    want = set(i for i in item_ids if i)
+    top_folders = _dedupe_top_folders(folders or [])
+    if not want and not top_folders:
+        return {"ok": True, "status": "unchanged", "removed": [], "item_count": len(load_catalog()["items"])}
+    items = load_catalog()["items"]
+    to_remove = [
+        it for it in items
+        if (only_trashed is None or is_trashed(it) == only_trashed)
+        and (it["id"] in want or (top_folders and _match_folder_prefix(it.get("folder") or "", top_folders)))
+    ]
+    if not to_remove:
+        return {"ok": True, "status": "not-found", "removed": [], "item_count": len(items)}
+
+    if top_folders and not want and len(top_folders) == 1:
+        label = f"Delete folder '{top_folders[0]}' ({len(to_remove)} item(s))"
+    elif len(to_remove) == 1:
+        label = f"Delete '{to_remove[0]['title']}'"
+    else:
+        label = f"Delete {len(to_remove)} items"
+    return _delete_items_permanently(items, to_remove, label, keep_empty_parent=keep_empty_parent)
+
+
+def trash_items_by_ids(
+    item_ids: Sequence[str],
+    *,
+    folders: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Move one or more entries (and/or whole folders) to Trash, retaining folder structure and moving thumbnails to .trash/."""
+    ensure_catalog_files()
+    want = set(i for i in item_ids if i)
+    top_folders = _dedupe_top_folders(folders or [])
+    if not want and not top_folders:
+        return {"ok": True, "status": "unchanged", "trashed": [], "item_count": len(load_catalog()["items"])}
+    with catalog_file_lock():
+        items_before = load_catalog()["items"]
+        items = load_catalog()["items"]
+        ts = now_iso()
+        trashed_info = []
+        for it in items:
+            if is_trashed(it):
+                continue
+            if it["id"] in want or (top_folders and _match_folder_prefix(it.get("folder") or "", top_folders)):
+                it["trashed_at"] = ts
+                it["updated_at"] = ts
+                sync_item_thumbnail_location(it)
+                trashed_info.append({"id": it["id"], "title": it["title"], "folder": it["folder"], "trashed_at": ts})
+        if not trashed_info:
+            return {"ok": True, "status": "unchanged", "trashed": [], "item_count": len(items), "undo": get_undo_info()}
+        if top_folders and not want and len(top_folders) == 1:
+            label = f"Trash folder '{top_folders[0]}' ({len(trashed_info)} item(s))"
+        elif len(trashed_info) == 1:
+            label = f"Trash '{trashed_info[0]['title']}'"
+        else:
+            label = f"Trash {len(trashed_info)} items"
+        push_undo_snapshot(label, items_before)
+        save_catalog(items)
+        return {
+            "ok": True,
+            "status": "trashed",
+            "trashed": trashed_info,
+            "item_count": len(items),
+            "undo": get_undo_info(),
+        }
+
+
+def restore_items_by_ids(
+    item_ids: Sequence[str],
+    *,
+    to_folder: Optional[str] = None,
+    allow_new_root: bool = False,
+    folders: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Restore one or more trashed entries (and/or whole folders) to their original or new folder, moving thumbnails out of .trash/."""
+    ensure_catalog_files()
+    want = set(i for i in item_ids if i)
+    top_folders = _dedupe_top_folders(folders or [])
+    dest_norm = str(to_folder or "").strip().strip("/")
+    if not want and not top_folders:
+        return {"ok": True, "status": "unchanged", "restored": [], "item_count": len(load_catalog()["items"])}
+    with catalog_file_lock():
+        items_before = load_catalog()["items"]
+        items = load_catalog()["items"]
+        ts = now_iso()
+        restored_info = []
+        warnings: List[str] = []
+        for it in items:
+            if not is_trashed(it):
+                continue
+            src_folder = _match_folder_prefix(it.get("folder") or "", top_folders) if top_folders else None
+            if not src_folder and it["id"] not in want:
+                continue
+            it.pop("trashed_at", None)
+            if dest_norm:
+                if src_folder:
+                    folder_name = src_folder.rsplit("/", 1)[-1]
+                    cur_norm = (it.get("folder") or "").strip("/")
+                    rel = "" if cur_norm == src_folder else cur_norm[len(src_folder) + 1:]
+                    if dest_norm.lower() == src_folder.lower() or dest_norm.lower().endswith("/" + folder_name.lower()):
+                        raw_dest = f"{dest_norm}" + (f"/{rel}" if rel else "")
+                    else:
+                        raw_dest = f"{dest_norm}/{folder_name}" + (f"/{rel}" if rel else "")
+                else:
+                    raw_dest = dest_norm
+                target_f, f_warns = normalize_folder(raw_dest, it.get("type") or "link", allow_new_root=allow_new_root)
+                warnings.extend(f_warns)
+                it["folder"] = target_f
+                it["nsfw"] = is_nsfw_folder(target_f)
+            sync_item_thumbnail_location(it)
+            it["updated_at"] = ts
+            restored_info.append({"id": it["id"], "title": it["title"], "folder": it["folder"]})
+        if not restored_info:
+            return {"ok": True, "status": "unchanged", "restored": [], "item_count": len(items), "warnings": warnings, "undo": get_undo_info()}
+        if top_folders and not want and len(top_folders) == 1:
+            label = f"Restore folder '{top_folders[0]}' ({len(restored_info)} item(s))"
+        elif len(restored_info) == 1:
+            label = f"Restore '{restored_info[0]['title']}'"
+        else:
+            label = f"Restore {len(restored_info)} items"
+        push_undo_snapshot(label, items_before)
+        save_catalog(items)
+        return {
+            "ok": True,
+            "status": "restored",
+            "restored": restored_info,
+            "item_count": len(items),
+            "warnings": warnings,
+            "undo": get_undo_info(),
+        }
+
+
+def cleanup_trash(
+    *,
+    days: int = TRASH_CLEANUP_DAYS,
+    item_ids: Optional[Sequence[str]] = None,
+    folders: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Delete selected trashed items/folders, or all trashed items older than `days` days (default 5)."""
+    ensure_catalog_files()
+    want = set(i for i in (item_ids or []) if i)
+    top_folders = _dedupe_top_folders(folders or [])
+    with catalog_file_lock():
+        items = load_catalog()["items"]
+        if want or top_folders:
+            to_remove = [
+                it for it in items
+                if is_trashed(it)
+                and (it["id"] in want or (top_folders and _match_folder_prefix(it.get("folder") or "", top_folders)))
+            ]
+            label = (
+                f"Delete '{to_remove[0]['title']}' permanently"
+                if len(to_remove) == 1
+                else f"Delete {len(to_remove)} trashed items permanently"
+            )
+        else:
+            now_dt = datetime.now().astimezone()
+            to_remove = [
+                it for it in items
+                if is_trashed(it) and (_trash_age_days(it, now_dt) or 0.0) >= float(days)
+            ]
+            label = f"Cleanup trash ({len(to_remove)} item(s) older than {days}d)"
+        if not to_remove:
+            return {"ok": True, "status": "unchanged", "removed": [], "item_count": len(items), "undo": get_undo_info()}
+        return _delete_items_permanently(items, to_remove, label, keep_empty_parent=True)
+
+
+def empty_trash() -> Dict[str, Any]:
+    """Permanently delete all items currently in Trash with a single undo snapshot."""
+    ensure_catalog_files()
+    with catalog_file_lock():
+        items = load_catalog()["items"]
+        to_remove = [it for it in items if is_trashed(it)]
+        if not to_remove:
+            return {"ok": True, "status": "unchanged", "removed": [], "item_count": len(items), "undo": get_undo_info()}
+        return _delete_items_permanently(
+            items,
+            to_remove,
+            f"Empty trash ({len(to_remove)} item(s))",
+            keep_empty_parent=True,
+        )
+
+
+def purge_expired_trash(days: int = TRASH_RETENTION_DAYS) -> Dict[str, Any]:
+    """Silently auto-delete trashed items older than `days` days (default 30)."""
+    ensure_catalog_files()
+    with catalog_file_lock():
+        items = load_catalog()["items"]
+        now_dt = datetime.now().astimezone()
+        expired = [
+            it for it in items
+            if is_trashed(it) and (_trash_age_days(it, now_dt) or 0.0) >= float(days)
+        ]
+        if not expired:
+            return {"ok": True, "status": "unchanged", "removed": [], "item_count": len(items)}
+        return _delete_items_permanently(
+            items,
+            expired,
+            f"Auto-delete expired trash ({len(expired)} item(s))",
+            keep_empty_parent=True,
+            record_undo=False,
+        )
 
 
 def move_items_by_ids(
@@ -8098,13 +8350,16 @@ def move_items_by_ids(
             continue
         target_f, f_warns = normalize_folder(raw_dest, it.get("type") or "link", allow_new_root=allow_new_root)
         warnings.extend(f_warns)
-        if it.get("folder") != target_f:
+        was_trashed = is_trashed(it)
+        if was_trashed:
+            it.pop("trashed_at", None)
+        if it.get("folder") != target_f or was_trashed:
             it["folder"] = target_f
             it["nsfw"] = is_nsfw_folder(target_f)
             sync_item_thumbnail_location(it)
             it["updated_at"] = now_iso()
-            moved.append({"id": it["id"], "title": it["title"], "folder": target_f})
-        if franchise and not src_folder:
+            moved.append({"id": it["id"], "title": it["title"], "folder": target_f, "restored": was_trashed})
+        if franchise and not src_folder and not is_trashed(it):
             _auto_group_franchise(items, it, franchise, warnings)
     collapsed = _collapse_single_anime_subfolders(items) if moved else []
     if moved or collapsed:

@@ -30,6 +30,7 @@ class ManageV2Tests(unittest.TestCase):
             manage.CATALOG_JS_PATH,
             manage.THUMBNAILS_DIR,
             manage.PRIVATE_THUMBNAILS_DIR,
+            manage.TRASH_THUMBNAILS_DIR,
             manage.UNDO_DIR,
         )
         manage.ROOT_DIR = self.tmp_root
@@ -39,6 +40,7 @@ class ManageV2Tests(unittest.TestCase):
         manage.CATALOG_JS_PATH = manage.DATA_DIR / "catalog.js"
         manage.THUMBNAILS_DIR = self.tmp_root / "assets" / "thumbnails"
         manage.PRIVATE_THUMBNAILS_DIR = manage.THUMBNAILS_DIR / ".private"
+        manage.TRASH_THUMBNAILS_DIR = manage.THUMBNAILS_DIR / ".trash"
         manage.UNDO_DIR = manage.DATA_DIR / "undo"
 
     def tearDown(self) -> None:
@@ -50,6 +52,7 @@ class ManageV2Tests(unittest.TestCase):
             manage.CATALOG_JS_PATH,
             manage.THUMBNAILS_DIR,
             manage.PRIVATE_THUMBNAILS_DIR,
+            manage.TRASH_THUMBNAILS_DIR,
             manage.UNDO_DIR,
         ) = self.orig_paths
         self.tmp.cleanup()
@@ -1019,6 +1022,130 @@ class ManageV2Tests(unittest.TestCase):
         self.assertTrue(manage.resolve_storage_path(rel).exists())
         self.assertTrue(any("Kept existing cover image" in w for w in warnings))
         self.assertTrue(any("5 attempts" in w for w in warnings))
+
+    def test_trash_restore_merge_and_thumbnails_with_undo(self):
+        _, m1 = self.run_cli([
+            "add", "--type", "movie", "--title", "Dune", "--year", "2021", "--folder", "Movies", "--no-fetch",
+        ])
+        _, m2 = self.run_cli([
+            "add", "--type", "movie", "--title", "Secret Film", "--year", "2022", "--folder", "Movies", "--nsfw", "--no-fetch",
+        ])
+        self.assertTrue(m1["thumbnail"].startswith("assets/thumbnails/") and ".trash" not in m1["thumbnail"])
+        self.assertTrue(m2["thumbnail"].startswith("assets/thumbnails/.private/"))
+
+        # Trash the whole Movies folder -> retains folder path, sets trashed_at, moves thumbs to .trash/
+        res = manage.trash_items_by_ids([], folders=["Movies"])
+        self.assertTrue(res["ok"])
+        self.assertEqual(len(res["trashed"]), 2)
+        items = manage.load_catalog()["items"]
+        for it in items:
+            self.assertTrue(manage.is_trashed(it))
+            self.assertEqual(it["folder"], "Movies")
+            self.assertTrue(it["thumbnail"].startswith("assets/thumbnails/.trash/"), it["thumbnail"])
+            self.assertTrue(manage.resolve_storage_path(it["thumbnail"]).exists())
+
+        # Verify passes with trashed items whose thumbnails live in .trash/
+        _, vres = self.run_cli(["verify"])
+        self.assertTrue(vres["ok"], vres)
+        self.assertFalse(any(".trash/" in w for w in vres["warnings"]), vres["warnings"])
+
+        # Add a brand new movie into a recreated Movies folder (and even re-add same title "Dune")
+        _, m3 = self.run_cli([
+            "add", "--type", "movie", "--title", "Dune", "--year", "2021", "--folder", "Movies", "--no-fetch",
+        ])
+        self.assertNotEqual(m3["id"], m1["id"])
+        self.assertFalse(manage.is_trashed(manage.load_catalog()["items"][0] if manage.load_catalog()["items"][0]["id"] == m3["id"] else [x for x in manage.load_catalog()["items"] if x["id"] == m3["id"]][0]))
+
+        # Restore the deleted Movies folder -> merges into Movies, private thumb returns to .private/
+        rres = manage.restore_items_by_ids([], folders=["Movies"])
+        self.assertTrue(rres["ok"])
+        self.assertEqual(len(rres["restored"]), 2)
+        by_id = {it["id"]: it for it in manage.load_catalog()["items"]}
+        self.assertFalse(manage.is_trashed(by_id[m1["id"]]))
+        self.assertFalse(manage.is_trashed(by_id[m2["id"]]))
+        self.assertEqual(by_id[m1["id"]]["folder"], "Movies")
+        self.assertEqual(by_id[m2["id"]]["folder"], "Movies")
+        self.assertTrue(by_id[m1["id"]]["thumbnail"].startswith("assets/thumbnails/") and ".trash" not in by_id[m1["id"]]["thumbnail"])
+        self.assertTrue(by_id[m2["id"]]["thumbnail"].startswith("assets/thumbnails/.private/"))
+        self.assertTrue(manage.resolve_storage_path(by_id[m1["id"]]["thumbnail"]).exists())
+        self.assertTrue(manage.resolve_storage_path(by_id[m2["id"]]["thumbnail"]).exists())
+
+        # Undo restore -> moves both back to Trash & .trash/
+        ures = manage.undo_last_action()
+        self.assertTrue(ures["ok"])
+        by_id_u = {it["id"]: it for it in manage.load_catalog()["items"]}
+        self.assertTrue(manage.is_trashed(by_id_u[m1["id"]]))
+        self.assertTrue(by_id_u[m1["id"]]["thumbnail"].startswith("assets/thumbnails/.trash/"))
+        self.assertTrue(by_id_u[m2["id"]]["thumbnail"].startswith("assets/thumbnails/.trash/"))
+
+        # Redo restore -> back out of Trash & .private/ restored
+        redores = manage.redo_last_action()
+        self.assertTrue(redores["ok"])
+        by_id_r = {it["id"]: it for it in manage.load_catalog()["items"]}
+        self.assertFalse(manage.is_trashed(by_id_r[m1["id"]]))
+        self.assertTrue(by_id_r[m2["id"]]["thumbnail"].startswith("assets/thumbnails/.private/"))
+
+        # Dropping trashed Movies folder onto Movies merges (never creates Movies/Movies)
+        manage.trash_items_by_ids([m1["id"]])
+        r_merge = manage.restore_items_by_ids([], folders=["Movies"], to_folder="Movies")
+        self.assertTrue(r_merge["ok"])
+        by_id_m = {it["id"]: it for it in manage.load_catalog()["items"]}
+        self.assertEqual(by_id_m[m1["id"]]["folder"], "Movies")
+
+    def test_trash_cleanup_empty_and_auto_purge_30_days(self):
+        _, a = self.run_cli(["add", "--type", "movie", "--title", "Fresh", "--folder", "Movies", "--no-fetch"])
+        _, b = self.run_cli(["add", "--type", "movie", "--title", "SixDaysOld", "--folder", "Movies", "--no-fetch"])
+        _, c = self.run_cli(["add", "--type", "movie", "--title", "ThirtyOneDaysOld", "--folder", "Movies", "--no-fetch"])
+        _, d = self.run_cli(["add", "--type", "movie", "--title", "SelectedOne", "--folder", "Movies", "--no-fetch"])
+
+        manage.trash_items_by_ids([a["id"], b["id"], c["id"], d["id"]])
+        now_dt = datetime.now().astimezone()
+        items = manage.load_catalog()["items"]
+        for it in items:
+            if it["id"] == a["id"]:
+                it["trashed_at"] = (now_dt - timedelta(days=1)).isoformat(timespec="seconds")
+            elif it["id"] == b["id"]:
+                it["trashed_at"] = (now_dt - timedelta(days=6)).isoformat(timespec="seconds")
+            elif it["id"] == c["id"]:
+                it["trashed_at"] = (now_dt - timedelta(days=31)).isoformat(timespec="seconds")
+            elif it["id"] == d["id"]:
+                it["trashed_at"] = (now_dt - timedelta(days=2)).isoformat(timespec="seconds")
+        manage.save_catalog(items)
+
+        # Auto-purge deletes only >= 30 days old without creating an undo snapshot
+        undo_before = manage.get_undo_info()["count"]
+        pres = manage.purge_expired_trash(days=30)
+        self.assertEqual([x["id"] for x in pres["removed"]], [c["id"]])
+        self.assertEqual(manage.get_undo_info()["count"], undo_before)
+
+        # Cleanup with selected items deletes only those selected
+        cres_sel = manage.cleanup_trash(item_ids=[d["id"]])
+        self.assertEqual([x["id"] for x in cres_sel["removed"]], [d["id"]])
+        # Undo restores d back into .trash/
+        manage.undo_last_action()
+        by_id = {it["id"]: it for it in manage.load_catalog()["items"]}
+        self.assertIn(d["id"], by_id)
+        self.assertTrue(manage.resolve_storage_path(by_id[d["id"]]["thumbnail"]).exists())
+
+        # Cleanup without selection deletes items > 5 days old (b)
+        cres = manage.cleanup_trash(days=5)
+        self.assertEqual([x["id"] for x in cres["removed"]], [b["id"]])
+
+        # Empty trash deletes remaining (a, d) and Undo restores both!
+        eres = manage.empty_trash()
+        self.assertEqual(len(eres["removed"]), 2)
+        self.assertEqual(len(manage.load_catalog()["items"]), 0)
+        manage.undo_last_action()
+        self.assertEqual(len(manage.load_catalog()["items"]), 2)
+        for it in manage.load_catalog()["items"]:
+            self.assertTrue(manage.is_trashed(it))
+            self.assertTrue(manage.resolve_storage_path(it["thumbnail"]).exists())
+
+    def test_server_allows_trash_thumbnail_paths(self):
+        handler = object.__new__(server_mod.CatalogRequestHandler)
+        self.assertTrue(handler._is_allowed_relpath("/assets/thumbnails/.trash/sample.jpg"))
+        self.assertFalse(handler._is_allowed_relpath("/assets/thumbnails/.trash/../secret.txt"))
+        self.assertFalse(handler._is_allowed_relpath("/.trash/sample.jpg"))
 
 
 if __name__ == "__main__":

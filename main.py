@@ -214,6 +214,7 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
 
     def _catalog_snapshot(self) -> Dict[str, Any]:
         manage.ensure_catalog_files()
+        manage.purge_expired_trash()
         cat = manage.load_catalog()
         return {
             "ok": True,
@@ -478,6 +479,16 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                     res = manage.remove_items_by_ids(ids, folders=folders)
                     self._send_json(200, res)
                     return
+                if action == "trash":
+                    res = manage.trash_items_by_ids(ids, folders=folders)
+                    self._send_json(200, res)
+                    return
+                if action == "restore":
+                    to_folder = str(body.get("folder") or "").strip() or None
+                    allow_new_root = bool(body.get("allow_new_root"))
+                    res = manage.restore_items_by_ids(ids, to_folder=to_folder, allow_new_root=allow_new_root, folders=folders)
+                    self._send_json(200, res)
+                    return
                 if action == "move":
                     folder = str(body.get("folder") or "").strip()
                     if not folder:
@@ -502,6 +513,26 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                     self._send_json(200 if code == 0 else 400, res)
                     return
                 self._send_json(400, {"ok": False, "error": f"Unknown bulk action '{action}'."})
+                return
+
+            # Trash maintenance endpoints
+            if path == "/api/trash/cleanup":
+                ids = [str(x) for x in (body.get("ids") or []) if str(x).strip()]
+                folders = [str(x).strip().strip("/") for x in (body.get("folders") or []) if str(x).strip().strip("/")]
+                raw_days = body.get("days")
+                days = manage.TRASH_CLEANUP_DAYS
+                if raw_days not in (None, ""):
+                    try:
+                        days = max(0, int(raw_days))
+                    except (TypeError, ValueError):
+                        self._send_json(400, {"ok": False, "error": "Invalid 'days' value."})
+                        return
+                res = manage.cleanup_trash(days=days, item_ids=ids or None, folders=folders or None)
+                self._send_json(200, res)
+                return
+            if path == "/api/trash/empty":
+                res = manage.empty_trash()
+                self._send_json(200, res)
                 return
 
             # Maintenance endpoints
@@ -774,6 +805,7 @@ def authenticate_device_owner(reason: str = "Authenticate to show private bookma
 
 def serve(port: int = 8000, open_browser: bool = False) -> None:
     manage.ensure_catalog_files()
+    manage.purge_expired_trash()
     _ensure_auth_binary()
     handler = functools.partial(CatalogRequestHandler, directory=str(ROOT_DIR))
     httpd = None
