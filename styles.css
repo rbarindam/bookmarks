@@ -49,10 +49,10 @@
   --status-progress-bg: rgba(2, 132, 199, 0.13);
   --status-complete: #059669;
   --status-complete-bg: rgba(5, 150, 105, 0.13);
-  --status-abandoned: #e11d48;
-  --status-abandoned-bg: rgba(225, 29, 72, 0.12);
-  --status-bookmarked: #7c3aed;
-  --status-bookmarked-bg: rgba(124, 58, 237, 0.12);
+  --status-abandoned: #6b7280;
+  --status-abandoned-bg: rgba(107, 114, 128, 0.14);
+  --status-bookmarked: #FA003F;
+  --status-bookmarked-bg: rgba(250, 0, 63, 0.12);
   --status-booked: #0ea5e9;
   --status-booked-bg: rgba(14, 165, 233, 0.13);
   --status-bought: #0d9488;
@@ -122,10 +122,10 @@
   --status-progress-bg: rgba(56, 189, 248, 0.16);
   --status-complete: #34d399;
   --status-complete-bg: rgba(52, 211, 153, 0.16);
-  --status-abandoned: #fb7185;
-  --status-abandoned-bg: rgba(251, 113, 133, 0.16);
-  --status-bookmarked: #a78bfa;
-  --status-bookmarked-bg: rgba(167, 139, 250, 0.17);
+  --status-abandoned: #9ca3af;
+  --status-abandoned-bg: rgba(156, 163, 175, 0.16);
+  --status-bookmarked: #E41B17;
+  --status-bookmarked-bg: rgba(228, 27, 23, 0.18);
   --status-booked: #38bdf8;
   --status-booked-bg: rgba(56, 189, 248, 0.16);
   --status-bought: #2dd4bf;
@@ -1857,8 +1857,8 @@ body.has-dragging .f-card--ghost {
 .i-status-tag.st-wishlisted .i-status-dot { background: #fbbf24; }
 .i-status-tag.st-in-progress .i-status-dot { background: #38bdf8; }
 .i-status-tag.st-complete .i-status-dot { background: #34d399; }
-.i-status-tag.st-abandoned .i-status-dot { background: #fb7185; }
-.i-status-tag.st-bookmarked .i-status-dot { background: #c4b5fd; }
+.i-status-tag.st-abandoned .i-status-dot { background: #9ca3af; }
+.i-status-tag.st-bookmarked .i-status-dot { background: #FA003F; }
 .i-status-tag.st-booked .i-status-dot { background: #38bdf8; }
 .i-status-tag.st-bought .i-status-dot { background: #2dd4bf; }
 .i-status-tag.st-rented .i-status-dot { background: #fb923c; }
