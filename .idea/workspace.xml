@@ -5,7 +5,9 @@
     <option name="autoReloadType" value="SELECTIVE" />
   </component>
   <component name="ChangeListManager">
-    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment=",some stuff" />
+    <list default="true" id="83f9d2ea-1be4-4076-8f38-8809c31aff7e" name="Changes" comment="ui refinement">
+      <change beforePath="$PROJECT_DIR$/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/app.js" afterDir="false" />
+    </list>
     <list id="008980b1-a976-431f-943c-2e0800df47b6" name="Project Locals" comment="" />
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -544,14 +546,21 @@
       <option name="project" value="LOCAL" />
       <updated>1798545119868</updated>
     </task>
-    <option name="localTasksCounter" value="49" />
+    <task id="LOCAL-00049" summary="ui refinement">
+      <option name="closed" value="true" />
+      <created>1798551432074</created>
+      <option name="number" value="00049" />
+      <option name="presentableId" value="LOCAL-00049" />
+      <option name="project" value="LOCAL" />
+      <updated>1798551432074</updated>
+    </task>
+    <option name="localTasksCounter" value="50" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
     <option name="version" value="3" />
   </component>
   <component name="VcsManagerConfiguration">
-    <MESSAGE value="introduction page for github pages" />
     <MESSAGE value="github repository link in introduction page" />
     <MESSAGE value="inreased contrast," />
     <MESSAGE value="browser selection, edit page stylization" />
@@ -576,6 +585,7 @@
     <MESSAGE value="paste behaviour" />
     <MESSAGE value="location add ability" />
     <MESSAGE value=",some stuff" />
-    <option name="LAST_COMMIT_MESSAGE" value=",some stuff" />
+    <MESSAGE value="ui refinement" />
+    <option name="LAST_COMMIT_MESSAGE" value="ui refinement" />
   </component>
 </project>

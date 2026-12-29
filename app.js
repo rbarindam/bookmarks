@@ -1721,7 +1721,10 @@
     document.querySelectorAll("#viewSeg .hv-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.view === viewName);
     });
-    render();
+    const filtered = getFilteredItems();
+    renderStatusAndControls(filtered);
+    renderCatalog(filtered);
+    requestAnimationFrame(() => evaluateSlimHero());
   }
 
   // ---- Hero & Sidebar Rendering ----
@@ -2143,7 +2146,7 @@
             className: "sb-tag-more",
             onClick: () => {
               state.tagsExpanded = !state.tagsExpanded;
-              render();
+              renderSidebar();
             },
           }, state.tagsExpanded ? "less" : `+${sortedTags.length - limit} more`)
         );
@@ -5179,15 +5182,19 @@
       if (!state.serverOnline) { showToast("Start Bookmarks server to authenticate and view private items", true); return; }
       state.authBusy = true;
       renderSidebar();
+      let unlocked = false;
       try {
         const { data } = await api("/api/auth/private", { method: "POST", body: {} });
-        if (data && data.ok && data.authenticated) state.hidePrivate = false;
-        else showToast((data && data.error) || "Authentication cancelled", true);
+        if (data && data.ok && data.authenticated) {
+          state.hidePrivate = false;
+          unlocked = true;
+        } else showToast((data && data.error) || "Authentication cancelled", true);
       } catch (err) {
         showToast(`Authentication failed: ${err}`, true);
       } finally {
         state.authBusy = false;
-        render();
+        if (unlocked) render();
+        else renderSidebar();
       }
       return;
     }
