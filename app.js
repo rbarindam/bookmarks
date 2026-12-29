@@ -1092,11 +1092,54 @@
     if (els.mainScroll) els.mainScroll.scrollTo({ top: 0, behavior: "instant" });
   }
 
+  function buildSelectionPill() {
+    const isTrash = inTrashView();
+    return h("span", { className: "selection-pill" }, [
+      h("strong", {}, `${formatSelectionLabel(state.selectedIds.size, state.selectedFolders.size)} selected`),
+      isTrash ? " · drag onto Home or a folder to restore" : " · drag onto a folder, status, or trash",
+      h("button", {
+        className: "selection-clear-x",
+        type: "button",
+        title: "Clear selection",
+        "aria-label": "Clear selection",
+        onClick: () => clearSelection(),
+      }, svgIcon(["M18 6L6 18M6 6l12 12"], 12)),
+    ]);
+  }
+
+  function syncSelectionUI() {
+    const selCount = state.selectedIds.size + state.selectedFolders.size;
+    document.body.classList.toggle("has-selection", selCount > 0);
+
+    document.querySelectorAll("[data-item-id]").forEach((el) => {
+      el.classList.toggle("is-selected", state.selectedIds.has(el.dataset.itemId));
+    });
+    const inTrash = inTrashView();
+    document.querySelectorAll("[data-folder-path]").forEach((el) => {
+      const fp = el.dataset.folderPath;
+      const inSidebar = els.sbFolders && els.sbFolders.contains(el);
+      const selected = inSidebar && inTrash ? false : state.selectedFolders.has(fp);
+      el.classList.toggle("is-selected", selected);
+    });
+
+    if (els.activeFilters) {
+      const existing = els.activeFilters.querySelector(".selection-pill");
+      if (selCount > 0) {
+        const pill = buildSelectionPill();
+        if (existing) existing.replaceWith(pill);
+        else els.activeFilters.prepend(pill);
+      } else if (existing) {
+        existing.remove();
+      }
+      els.activeFilters.hidden = !(hasActiveFilter() || selCount > 0);
+    }
+  }
+
   function clearSelection({ silent = false } = {}) {
     state.selectedIds.clear();
     state.selectedFolders.clear();
     state.lastSelected = null;
-    if (!silent) render();
+    if (!silent) syncSelectionUI();
   }
 
   function getSelectableEntries(scopeEl) {
@@ -1125,7 +1168,7 @@
         const [start, end] = a < b ? [a, b] : [b, a];
         for (let i = start; i <= end; i++) addEntryToSelection(entries[i]);
         state.lastSelected = { kind, key };
-        render();
+        syncSelectionUI();
         return;
       }
     }
@@ -1133,7 +1176,7 @@
     if (set.has(key)) set.delete(key);
     else set.add(key);
     state.lastSelected = { kind, key };
-    render();
+    syncSelectionUI();
   }
 
   function toggleItemSelection(itemId, opts = {}) {
@@ -2287,19 +2330,7 @@
     if (hasActiveFilter() || selCount > 0) {
       els.activeFilters.hidden = false;
       if (selCount > 0) {
-        els.activeFilters.appendChild(
-          h("span", { className: "selection-pill" }, [
-            h("strong", {}, `${formatSelectionLabel(state.selectedIds.size, state.selectedFolders.size)} selected`),
-            isTrash ? " · drag onto Home or a folder to restore" : " · drag onto a folder, status, or trash",
-            h("button", {
-              className: "selection-clear-x",
-              type: "button",
-              title: "Clear selection",
-              "aria-label": "Clear selection",
-              onClick: () => clearSelection(),
-            }, svgIcon(["M18 6L6 18M6 6l12 12"], 12)),
-          ])
-        );
+        els.activeFilters.appendChild(buildSelectionPill());
       }
       if (state.statusFilter) {
         const sLabel = uniformType ? statusLabel(state.statusFilter, uniformType) : CANONICAL_STATUS_LABELS[state.statusFilter];
@@ -2897,6 +2928,8 @@
   }
 
   function render() {
+    const scroller = els.mainScroll;
+    const prevScrollTop = scroller ? scroller.scrollTop : 0;
     const validIds = new Set(getVisibleItems().map((it) => it.id));
     for (const id of Array.from(state.selectedIds)) {
       if (!validIds.has(id)) state.selectedIds.delete(id);
@@ -2910,6 +2943,9 @@
     const filtered = getFilteredItems();
     renderStatusAndControls(filtered);
     renderCatalog(filtered);
+    if (scroller && prevScrollTop > 0 && scroller.scrollTop !== prevScrollTop) {
+      scroller.scrollTop = prevScrollTop;
+    }
     requestAnimationFrame(() => evaluateSlimHero());
   }
 
