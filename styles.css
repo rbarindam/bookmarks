@@ -82,7 +82,6 @@
   --sidebar-w: 236px;
   --ctrl-h: 34px;
   --card-base-w: 300px;
-  --card-zoom: 1;
 }
 
 :root[data-theme="dark"] {
@@ -519,7 +518,7 @@ a {
   border-style: solid;
 }
 
-/* Sidebar bottom utility panel: Power (extreme left) + Theme + Zoom pill (right) */
+/* Sidebar bottom utility panel: Power (extreme left) + Theme + Column control (right) */
 .sb-util {
   flex-shrink: 0;
   padding: 10px 12px 12px;
@@ -574,66 +573,57 @@ a {
   cursor: wait;
 }
 
-/* Zoom stepper pill sitting on the right of sidebar bottom bar */
-.zoom-pill {
+/* Column count paired control (undo-redo style) on the right of sidebar bottom bar */
+.col-pair {
   height: 30px;
-  padding: 0 3px;
+  display: inline-flex;
+  align-items: center;
   border-radius: 999px;
   background: var(--surface-soft);
   border: 1px solid var(--line);
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
+  overflow: hidden;
   margin-left: auto;
   flex-shrink: 0;
 }
 
-.zoom-pill.is-disabled {
+.col-pair.is-disabled {
   opacity: 0.4;
   pointer-events: none;
 }
 
-.z-btn {
-  width: 24px;
-  height: 24px;
+.c-btn {
+  width: 34px;
+  height: 100%;
+  padding: 0;
   border: none;
-  border-radius: 999px;
   background: transparent;
   color: var(--ink-2);
-  font-size: 14px;
-  line-height: 1;
   display: grid;
   place-items: center;
   cursor: pointer;
   transition: background 110ms ease, color 110ms ease;
 }
 
-.z-btn:hover:not(:disabled) {
+.c-btn:first-child {
+  padding-left: 3px;
+}
+
+.c-btn:last-child {
+  padding-right: 3px;
+}
+
+.c-btn + .c-btn {
+  border-left: 1px solid var(--line);
+}
+
+.c-btn:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--ink);
 }
 
-.z-btn:disabled {
-  opacity: 0.32;
+.c-btn:disabled {
+  opacity: 0.34;
   cursor: not-allowed;
-}
-
-.z-pct {
-  border: none;
-  background: transparent;
-  padding: 0 5px;
-  min-width: 42px;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--ink-2);
-  cursor: pointer;
-  font-variant-numeric: tabular-nums;
-}
-
-.z-pct:hover {
-  color: var(--brand);
 }
 
 /* ---------------- RIGHT SCROLLABLE MAIN ---------------- */

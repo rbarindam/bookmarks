@@ -42,7 +42,7 @@
         </section>
       </div>
 
-      <!-- Bottom utility bar: Power (left) + Theme (next) + Zoom pill (right) -->
+      <!-- Bottom utility bar: Power (left) + Theme (next) + Column count control (right) -->
       <div class="sb-util" id="sbUtil">
         <div class="sb-util-left">
           <button class="u-circle power" id="shutdownBtn" type="button" title="Stop Bookmarks server" aria-label="Stop Bookmarks" hidden>
@@ -66,10 +66,21 @@
           </button>
         </div>
 
-        <div class="zoom-pill" id="zoomControl" title="Card size 40%–200% (Option + scroll, click % to reset)">
-          <button class="z-btn" id="zoomOutBtn" type="button" aria-label="Zoom out">−</button>
-          <button class="z-pct" id="zoomResetBtn" type="button" title="Reset card size to 100%">100%</button>
-          <button class="z-btn" id="zoomInBtn" type="button" aria-label="Zoom in">+</button>
+        <div class="col-pair" id="colControl" role="group" aria-label="Grid zoom" title="Grid zoom (min 1 column, min width 3cm)">
+          <button class="c-btn" id="colZoomOutBtn" type="button" aria-label="Zoom out (more columns)" title="Zoom out (more columns, smaller cards)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/>
+              <path d="M21 21l-4.35-4.35"/>
+              <path d="M8 11h6"/>
+            </svg>
+          </button>
+          <button class="c-btn" id="colZoomInBtn" type="button" aria-label="Zoom in (fewer columns)" title="Zoom in (fewer columns, larger cards)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/>
+              <path d="M21 21l-4.35-4.35"/>
+              <path d="M11 8v6M8 11h6"/>
+            </svg>
+          </button>
         </div>
       </div>
     </aside>

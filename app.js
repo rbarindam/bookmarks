@@ -239,7 +239,7 @@
     view: "drive",
     tagsExpanded: false,
     themeMode: "auto",
-    cardZoom: 1,
+    columnCount: null,
     hidePrivate: true,
     scrolledSlim: false,
     editingHeroDesc: false,
@@ -305,10 +305,9 @@
     themeIconLight: document.getElementById("themeIconLight"),
     themeIconDark: document.getElementById("themeIconDark"),
     shutdownBtn: document.getElementById("shutdownBtn"),
-    zoomControl: document.getElementById("zoomControl"),
-    zoomOutBtn: document.getElementById("zoomOutBtn"),
-    zoomInBtn: document.getElementById("zoomInBtn"),
-    zoomResetBtn: document.getElementById("zoomResetBtn"),
+    colControl: document.getElementById("colControl"),
+    colZoomOutBtn: document.getElementById("colZoomOutBtn"),
+    colZoomInBtn: document.getElementById("colZoomInBtn"),
     addBtn: document.getElementById("addBtn"),
     statusBar: document.getElementById("statusBar"),
     activeFilters: document.getElementById("activeFilters"),
@@ -2362,11 +2361,12 @@
       els.activeFilters.hidden = true;
     }
 
-    // Power / Add / Zoom states
+    // Power / Add / Column count states
     els.shutdownBtn.hidden = !state.serverOnline;
     els.addBtn.disabled = !state.serverOnline;
     els.fabDock.hidden = isTrash;
-    els.zoomControl.classList.toggle("is-disabled", state.view === "list");
+    els.colControl.classList.toggle("is-disabled", state.view === "list");
+    syncColumnControls();
 
     const folderCount = new Set(base.map((it) => it.folder)).size;
     els.footerStats.textContent = isTrash
@@ -2723,7 +2723,10 @@
     }
   }
 
-  function computeColumnCount(containerEl) {
+  // 3cm in CSS pixels (96px per inch / 2.54cm per inch ≈ 113.4px)
+  const MIN_COL_WIDTH_PX = (3 * 96) / 2.54;
+
+  function getGridMetrics(containerEl) {
     const measured =
       (containerEl && containerEl.clientWidth) ||
       (els.catalogContainer && els.catalogContainer.clientWidth) ||
@@ -2731,11 +2734,37 @@
       window.innerWidth - 300;
     const width = Math.max(240, measured);
     const gap = width < 560 ? 14 : 24;
-    const zoom = state.cardZoom || 1;
-    const targetColW = 248 * zoom;
-    let cols = Math.floor((width + gap) / (targetColW + gap));
+    const maxCols = Math.max(1, Math.floor((width + gap) / (MIN_COL_WIDTH_PX + gap)));
+    return { width, gap, maxCols };
+  }
+
+  function getDefaultColumnCount(metrics) {
+    const { width, gap, maxCols } = metrics;
+    let cols = Math.floor((width + gap) / (248 + gap));
     if (width >= 460 && cols < 2) cols = 2;
-    return Math.max(1, Math.min(6, cols));
+    return Math.max(1, Math.min(maxCols, cols));
+  }
+
+  function computeColumnCount(containerEl) {
+    const metrics = getGridMetrics(containerEl);
+    const desired = Number.isInteger(state.columnCount) && state.columnCount >= 1
+      ? state.columnCount
+      : getDefaultColumnCount(metrics);
+    return Math.max(1, Math.min(metrics.maxCols, desired));
+  }
+
+  function syncColumnControls(containerEl) {
+    const metrics = getGridMetrics(containerEl);
+    const effectiveCols = computeColumnCount(containerEl);
+    if (els.colControl) {
+      els.colControl.title = `Grid zoom — ${effectiveCols} column${effectiveCols === 1 ? "" : "s"} (max ${metrics.maxCols})`;
+    }
+    if (els.colZoomOutBtn) {
+      els.colZoomOutBtn.disabled = effectiveCols >= metrics.maxCols;
+    }
+    if (els.colZoomInBtn) {
+      els.colZoomInBtn.disabled = effectiveCols <= 1;
+    }
   }
 
   function layoutMasonryGrid(grid, force = false) {
@@ -2771,6 +2800,7 @@
     if (!els.catalogContainer) return;
     const grids = els.catalogContainer.querySelectorAll(".cards-cols");
     for (const g of grids) layoutMasonryGrid(g, force);
+    syncColumnControls(grids[0] || els.catalogContainer);
   }
 
   function renderGrid(items) {
@@ -2984,26 +3014,27 @@
     requestAnimationFrame(() => evaluateSlimHero());
   }
 
-  function applyCardZoom(rawZoom, { persist = true, debouncePersist = false } = {}) {
-    const num = Number(rawZoom);
-    const clamped = Number.isFinite(num) ? Math.min(2.0, Math.max(0.4, Math.round(num * 100) / 100)) : 1;
-    state.cardZoom = clamped;
-    document.documentElement.style.setProperty("--card-zoom", String(clamped));
-    if (els.zoomResetBtn) els.zoomResetBtn.textContent = `${Math.round(clamped * 100)}%`;
-    if (els.zoomOutBtn) els.zoomOutBtn.disabled = clamped <= 0.4;
-    if (els.zoomInBtn) els.zoomInBtn.disabled = clamped >= 2.0;
+  function applyColumnCount(rawCount, { persist = true } = {}) {
+    if (rawCount === null || rawCount === undefined) {
+      state.columnCount = null;
+      relayoutAllGrids();
+      return;
+    }
+    const num = Number(rawCount);
+    const metrics = getGridMetrics();
+    const next = Number.isFinite(num)
+      ? Math.max(1, Math.min(metrics.maxCols, Math.round(num)))
+      : getDefaultColumnCount(metrics);
+    state.columnCount = next;
     relayoutAllGrids();
     if (persist) {
-      const save = () => {
-        try { localStorage.setItem("bookmarks-card-zoom-v2", String(clamped)); } catch {}
-      };
-      if (debouncePersist) {
-        clearTimeout(applyCardZoom._t);
-        applyCardZoom._t = setTimeout(save, 150);
-      } else {
-        save();
-      }
+      try { localStorage.setItem("bookmarks-column-count-v1", String(next)); } catch {}
     }
+  }
+
+  function stepColumnCount(delta) {
+    const current = computeColumnCount();
+    applyColumnCount(current + delta, { persist: true });
   }
 
   async function reloadCatalog({ keepModalOpen = true, patchItemId = null, refreshModal = true } = {}) {
@@ -3123,6 +3154,7 @@
   function buildProgressSection(item) {
     const kind = progressKindForType(item.type);
     if (!kind) return null;
+    const canEdit = state.serverOnline && !isTrashed(item);
     const p = item.progress && typeof item.progress === "object" ? item.progress : {};
     const isComplete = isCompleteStatus(item);
     const disp = getProgressDisplay(item);
@@ -3150,7 +3182,7 @@
     const section = h("div", { className: "modal-section" });
     const head = h("div", { className: "modal-section-head" }, [
       h("span", { className: "modal-section-label" }, headerPct !== null ? `Progress • ${Number(headerPct.toFixed(1))}%` : "Progress"),
-      state.serverOnline && (item.progress)
+      canEdit && (item.progress)
         ? h("button", {
             type: "button",
             className: "modal-section-toggle",
@@ -3164,7 +3196,7 @@
       const curS = p.current_seconds;
       const totS = p.total_seconds;
       const forceH = Boolean((totS && totS >= 3600) || (curS && curS >= 3600));
-      if (state.serverOnline) {
+      if (canEdit) {
         const isFull = isComplete || (headerPct !== null && headerPct >= 100);
         const displayCurS =
           curS !== null && curS !== undefined
@@ -3247,6 +3279,14 @@
             ])
           );
         }
+      } else if (curS !== null && curS !== undefined || totS) {
+        const curText = curS !== null && curS !== undefined ? formatSecondsClock(curS, { forceHours: forceH }) : (isComplete && totS ? formatSecondsClock(totS, { forceHours: forceH }) : "0:00");
+        const totText = totS ? ` / ${formatSecondsClock(totS, { forceHours: forceH })}` : "";
+        section.appendChild(h("div", { className: "prog-controls-row prog-compact-row" }, [
+          h("span", { className: "prog-inline-label" }, `${curText}${totText}`),
+        ]));
+      } else {
+        return null;
       }
       return section;
     }
@@ -3294,8 +3334,9 @@
               type: "button",
               className: pillClasses.join(" "),
               title: titleParts.join(" — "),
+              disabled: !canEdit,
               onClick: () => {
-                if (!state.serverOnline) return;
+                if (!canEdit) return;
                 saveProgress(item, { current_season: s.season }, `Viewing Season ${s.season}`);
               },
             }, pillText)
@@ -3304,7 +3345,7 @@
         section.appendChild(pills);
       }
 
-      if (state.serverOnline) {
+      if (canEdit) {
         const isFullEp = isComplete || activeDone;
         const epVal =
           isFullEp && seasonEps && (p.current_episode === null || p.current_episode === undefined)
@@ -3428,6 +3469,8 @@
           renderEdRows();
           section.appendChild(edWrap);
         }
+      } else if (seasons.length === 0) {
+        return null;
       }
       return section;
     }
@@ -3438,7 +3481,7 @@
       const curPage = p.current_page;
       const totPage = p.total_pages;
 
-      if (state.serverOnline) {
+      if (canEdit) {
         const isFullPages = isComplete || (headerPct !== null && headerPct >= 100);
         const prefVal =
           curPref !== null && curPref !== undefined && curPref > 0
@@ -3557,6 +3600,19 @@
             ])
           );
         }
+      } else if ((curPref !== null && curPref !== undefined) || totPref || (curPage !== null && curPage !== undefined) || totPage) {
+        const parts = [];
+        if ((curPref !== null && curPref !== undefined) || totPref) {
+          parts.push(`Preface ${curPref !== null && curPref !== undefined ? intToRoman(curPref) : "0"}${totPref ? ` / ${intToRoman(totPref)}` : ""}`);
+        }
+        if ((curPage !== null && curPage !== undefined) || totPage) {
+          parts.push(`Page ${curPage !== null && curPage !== undefined ? curPage : "0"}${totPage ? ` / ${totPage}` : ""}`);
+        }
+        section.appendChild(h("div", { className: "prog-controls-row prog-compact-row" }, [
+          h("span", { className: "prog-inline-label" }, parts.join(" · ")),
+        ]));
+      } else {
+        return null;
       }
       return section;
     }
@@ -3565,6 +3621,7 @@
   }
 
   function buildStatusHistorySection(item) {
+    const canEdit = state.serverOnline && !isTrashed(item);
     const hist = Array.isArray(item.status_history) && item.status_history.length > 0
       ? item.status_history
       : [{ status: normalizeStatusKey(item.status), at: latestStatusDate(item) }];
@@ -3601,7 +3658,7 @@
     const section = h("div", { className: "modal-section" }, [
       h("div", { className: "modal-section-head" }, [
         h("span", { className: "modal-section-label" }, "Status"),
-        state.serverOnline && !state.showAddHistoryForm
+        canEdit && !state.showAddHistoryForm
           ? h("button", {
               type: "button",
               className: "modal-section-toggle",
@@ -3613,7 +3670,7 @@
             }, "+ Add history")
           : null,
       ]),
-      state.serverOnline && state.showAddHistoryForm
+      canEdit && state.showAddHistoryForm
         ? h("div", { className: "status-update-row" }, [statusSelect, dateInput, noteInput, applyBtn])
         : null,
     ]);
@@ -3622,7 +3679,7 @@
     for (let i = hist.length - 1; i >= 0; i--) {
       const entry = hist[i];
       const eStatus = normalizeStatusKey(entry.status);
-      if (state.editingHistoryIdx === i && state.serverOnline) {
+      if (state.editingHistoryIdx === i && canEdit) {
         const eSel = h("select", { className: "mini-select" },
           statusesForType(item.type, eStatus).map((st) => h("option", { value: st, selected: st === eStatus }, statusLabel(st, item.type)))
         );
@@ -3662,7 +3719,7 @@
           ])
         );
       } else {
-        const canDrag = state.serverOnline && hist.length > 1;
+        const canDrag = canEdit && hist.length > 1;
         const rowEl = h("div", {
           className: `history-item${canDrag ? " is-draggable" : ""}`,
           draggable: canDrag ? "true" : "false",
@@ -3673,7 +3730,7 @@
             h("span", { className: "history-date" }, formatDate(entry.at) || entry.at),
             entry.note ? h("span", { className: "history-note" }, entry.note) : null,
           ]),
-          state.serverOnline
+          canEdit
             ? h("div", { className: "history-actions" }, [
                 h("button", {
                   type: "button",
@@ -4730,7 +4787,7 @@
   }
 
   function renderModal(item) {
-    if (state.modalMode === "edit" && state.serverOnline) {
+    if (state.modalMode === "edit" && state.serverOnline && !isTrashed(item)) {
       renderModalEditForm(item);
       return;
     }
@@ -5438,16 +5495,20 @@
       mqlDark.addEventListener("change", () => { if (state.themeMode === "auto") applyThemeMode("auto"); });
     }
 
-    els.zoomOutBtn.addEventListener("click", () => applyCardZoom(state.cardZoom - 0.1));
-    els.zoomInBtn.addEventListener("click", () => applyCardZoom(state.cardZoom + 0.1));
-    els.zoomResetBtn.addEventListener("click", () => applyCardZoom(1));
+    els.colZoomOutBtn.addEventListener("click", () => stepColumnCount(1));
+    els.colZoomInBtn.addEventListener("click", () => stepColumnCount(-1));
 
+    let wheelColAccum = 0;
     window.addEventListener("wheel", (e) => {
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
       if (!els.detailModal.hidden || !els.addModal.hidden || state.view === "list") return;
       if (!e.deltaY) return;
       e.preventDefault();
-      applyCardZoom(state.cardZoom - e.deltaY * 0.0025, { persist: true, debouncePersist: true });
+      wheelColAccum += e.deltaY;
+      if (Math.abs(wheelColAccum) >= 40) {
+        stepColumnCount(wheelColAccum > 0 ? 1 : -1);
+        wheelColAccum = 0;
+      }
     }, { passive: false });
 
     // Sticky full-span hero collapse on scroll (with hysteresis & short-content guard)
@@ -5470,7 +5531,7 @@
     });
     els.modalEditBtn.addEventListener("click", () => {
       const item = state.items.find((it) => it.id === state.modalItemId);
-      if (!item) return;
+      if (!item || isTrashed(item)) return;
       state.modalMode = state.modalMode === "edit" ? "view" : "edit";
       renderModal(item);
     });
@@ -5573,14 +5634,17 @@
 
   async function init() {
     let savedMode = "auto";
-    let savedZoom = 1;
+    let savedCols = null;
     try {
       savedMode = localStorage.getItem("bookmarks-theme-mode") || "auto";
-      const z = localStorage.getItem("bookmarks-card-zoom-v2");
-      if (z !== null) savedZoom = Number(z);
+      const c = localStorage.getItem("bookmarks-column-count-v1");
+      if (c !== null) {
+        const parsed = parseInt(c, 10);
+        if (Number.isInteger(parsed) && parsed >= 1) savedCols = parsed;
+      }
     } catch {}
     applyThemeMode(savedMode);
-    applyCardZoom(savedZoom, { persist: false });
+    applyColumnCount(savedCols, { persist: false });
     bindEvents();
     await loadInitialCatalog();
     render();
