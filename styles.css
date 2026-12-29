@@ -63,6 +63,10 @@
   --danger: #e11d48;
   --danger-bg: rgba(225, 29, 72, 0.09);
 
+  --ghost-folder-color: #4b5563;
+  --ghost-folder-bg: rgba(100, 116, 139, 0.1);
+  --ghost-folder-bg-hover: rgba(100, 116, 139, 0.18);
+
   --shadow-card: 0 2px 9px rgba(15, 23, 42, 0.05), 0 0 0 1px rgba(15, 23, 42, 0.06);
   --shadow-hover: 0 10px 26px rgba(15, 23, 42, 0.1), 0 0 0 1px rgba(15, 23, 42, 0.09);
   --shadow-fab: 0 10px 22px rgba(233, 113, 36, 0.34);
@@ -132,6 +136,10 @@
 
   --danger: #fb7185;
   --danger-bg: rgba(251, 113, 133, 0.13);
+
+  --ghost-folder-color: #94a3b8;
+  --ghost-folder-bg: rgba(148, 163, 184, 0.1);
+  --ghost-folder-bg-hover: rgba(148, 163, 184, 0.18);
 
   --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(148, 163, 184, 0.11);
   --shadow-hover: 0 12px 28px rgba(0, 0, 0, 0.44), 0 0 0 1px rgba(148, 163, 184, 0.22);
@@ -1410,6 +1418,68 @@ textarea::placeholder {
   opacity: 0.7;
   font-size: 14px;
   flex-shrink: 0;
+}
+
+.sec-block--ghost-only {
+  display: none;
+}
+
+body.has-dragging .sec-block--ghost-only {
+  display: flex;
+}
+
+.f-card--ghost {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-width: 180px;
+  min-height: 46px;
+  padding: 7px 16px;
+  border: 1.5px dashed var(--ghost-folder-color);
+  background: var(--ghost-folder-bg);
+  box-shadow: none;
+  color: var(--ghost-folder-color);
+  font-size: 12.2px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+body.has-dragging .f-card--ghost {
+  display: flex;
+}
+
+.f-card--ghost:hover,
+.f-card--ghost.drop-target {
+  transform: none;
+  border-color: var(--ghost-folder-color);
+  background: var(--ghost-folder-bg-hover);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ghost-folder-color) 28%, transparent);
+}
+
+.new-folder-modal {
+  width: min(420px, 100%);
+}
+
+.new-folder-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px 20px;
+}
+
+.new-folder-modal-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.new-folder-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
 }
 
 /* =========================================================

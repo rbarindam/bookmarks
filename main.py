@@ -482,7 +482,8 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                     if not folder:
                         self._send_json(400, {"ok": False, "error": "Missing 'folder'."})
                         return
-                    res = manage.move_items_by_ids(ids, folder)
+                    allow_new_root = bool(body.get("allow_new_root"))
+                    res = manage.move_items_by_ids(ids, folder, allow_new_root=allow_new_root)
                     self._send_json(200, res)
                     return
                 if action == "set_status":

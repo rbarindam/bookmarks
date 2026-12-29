@@ -1102,11 +1102,13 @@
     }
   }
 
-  async function bulkMoveItems(ids, targetFolder) {
+  async function bulkMoveItems(ids, targetFolder, { allowNewRoot = false } = {}) {
     if (!state.serverOnline || !Array.isArray(ids) || ids.length === 0 || !targetFolder) return;
+    const body = { action: "move", ids, folder: targetFolder };
+    if (allowNewRoot) body.allow_new_root = true;
     const { data } = await api("/api/bulk", {
       method: "POST",
-      body: { action: "move", ids, folder: targetFolder },
+      body,
     });
     if (data.ok) {
       const moved = data.moved || [];
@@ -1116,13 +1118,112 @@
         moved.length === 0
           ? `Already in ${targetFolder}`
           : moved.length === 1
-            ? `Moved "${moved[0].title}" to ${moved[0].to}`
+            ? `Moved "${moved[0].title}" to ${moved[0].to || moved[0].folder || targetFolder}`
             : `Moved ${moved.length} items to ${targetFolder}`
       );
       await reloadCatalog();
     } else {
       showToast(data.error || `Could not move item(s) to ${targetFolder}`, true);
     }
+  }
+
+  function openNewFolderMoveModal(ids) {
+    if (!state.serverOnline || !Array.isArray(ids) || ids.length === 0) return;
+    const parentFolder = state.folder || "";
+    const countLabel = ids.length === 1 ? "1 item" : `${ids.length} items`;
+    const locationText = parentFolder
+      ? `inside "${parentFolder}"`
+      : "at the top level";
+
+    const nameIn = h("input", {
+      type: "text",
+      placeholder: parentFolder ? "e.g. Favorites" : "e.g. Recipes",
+      autocomplete: "off",
+    });
+    const folderCounter = createFolderCounter(nameIn);
+    const submitBtn = h("button", { type: "submit", className: "primary-btn" }, "Create & Move");
+    const cancelBtn = h("button", { type: "button", className: "mini-btn" }, "Cancel");
+
+    const close = () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      overlay.remove();
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+    };
+
+    const form = h("form", { className: "new-folder-modal-body" }, [
+      h("p", { className: "new-folder-modal-sub" }, `Move ${countLabel} into a new folder ${locationText}.`),
+      h("div", { className: "form-field" }, [
+        h("label", {}, "Folder name"),
+        nameIn,
+        folderCounter,
+      ]),
+      h("div", { className: "new-folder-modal-actions" }, [cancelBtn, submitBtn]),
+    ]);
+
+    const overlay = h("div", {
+      className: "modal-overlay",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": "Create new folder",
+    }, [
+      h("div", { className: "modal-card new-folder-modal" }, [
+        h("div", { className: "modal-topbar" }, [
+          h("h2", { className: "modal-dialog-title" }, "New folder"),
+          h("button", {
+            type: "button",
+            className: "icon-btn",
+            "aria-label": "Close",
+            onClick: close,
+          }, svgIcon(["M18 6L6 18", "M6 6l12 12"], 16)),
+        ]),
+        form,
+      ]),
+    ]);
+
+    cancelBtn.addEventListener("click", close);
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) close();
+    });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const raw = nameIn.value.trim().replaceAll("\\", "/");
+      const parts = raw.split("/").map((p) => p.trim()).filter((p) => p && p !== ".");
+      if (parts.length === 0) {
+        nameIn.classList.add("is-invalid");
+        nameIn.focus();
+        showToast("Enter a folder name", true);
+        return;
+      }
+      if (parts.includes("..")) {
+        nameIn.classList.add("is-invalid");
+        nameIn.focus();
+        showToast("Folder name cannot contain '..'", true);
+        return;
+      }
+      const cleaned = parts.join("/");
+      const overlong = findOverlongFolderSegment(cleaned);
+      if (overlong) {
+        nameIn.classList.add("is-invalid");
+        nameIn.focus();
+        showToast(`Folder name "${overlong}" exceeds ${FOLDER_SEGMENT_MAX} characters (${overlong.length}/${FOLDER_SEGMENT_MAX})`, true);
+        return;
+      }
+      const targetFolder = parentFolder ? `${parentFolder}/${cleaned}` : cleaned;
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Moving…";
+      close();
+      await bulkMoveItems(ids, targetFolder, { allowNewRoot: !parentFolder });
+    });
+
+    document.addEventListener("keydown", onKeyDown, true);
+    document.body.appendChild(overlay);
+    requestAnimationFrame(() => nameIn.focus());
   }
 
   function attachFolderDropHandlers(el, targetFolder) {
@@ -1899,6 +2000,35 @@
     return tile;
   }
 
+  function createNewFolderGhostTile() {
+    const tile = h("div", {
+      className: "f-card f-card--ghost",
+      role: "button",
+      "aria-label": "Drop items here to create a new folder",
+      title: "Drop items here to create a new folder",
+    }, "+ new folder");
+    tile.addEventListener("dragover", (e) => {
+      if (state.draggingIds.length === 0 && !e.dataTransfer?.types?.includes("application/x-bookmarks-items")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      tile.classList.add("drop-target");
+    });
+    tile.addEventListener("dragleave", (e) => {
+      if (e.relatedTarget && tile.contains(e.relatedTarget)) return;
+      tile.classList.remove("drop-target");
+    });
+    tile.addEventListener("drop", (e) => {
+      e.preventDefault();
+      tile.classList.remove("drop-target");
+      const ids = parseDraggedIds(e);
+      state.draggingIds = [];
+      els.statusBar.classList.remove("drag-active");
+      document.body.classList.remove("has-dragging");
+      if (ids.length > 0) openNewFolderMoveModal(ids);
+    });
+    return tile;
+  }
+
   function createListView(items) {
     const wrap = h("div", { className: "list-wrap" });
     for (const item of items) {
@@ -2074,7 +2204,16 @@
       ]);
       const fFlow = h("div", { className: "f-flow" });
       for (const f of childFolders) fFlow.appendChild(createFolderTile(f));
+      if (state.serverOnline) fFlow.appendChild(createNewFolderGhostTile());
       fSection.appendChild(fFlow);
+      container.appendChild(fSection);
+    } else if (state.serverOnline && filtered.length > 0) {
+      const fSection = h("section", { className: "sec-block sec-block--ghost-only" }, [
+        h("div", { className: "sec-head" }, [
+          h("span", { className: "sec-title" }, "Folders"),
+        ]),
+        h("div", { className: "f-flow" }, [createNewFolderGhostTile()]),
+      ]);
       container.appendChild(fSection);
     }
 
