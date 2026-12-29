@@ -470,11 +470,12 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
             if path == "/api/bulk":
                 action = str(body.get("action") or "").strip()
                 ids = [str(x) for x in (body.get("ids") or []) if str(x).strip()]
-                if not ids:
-                    self._send_json(400, {"ok": False, "error": "Provide non-empty 'ids'."})
+                folders = [str(x).strip().strip("/") for x in (body.get("folders") or []) if str(x).strip().strip("/")]
+                if not ids and not folders:
+                    self._send_json(400, {"ok": False, "error": "Provide non-empty 'ids' or 'folders'."})
                     return
                 if action == "remove":
-                    res = manage.remove_items_by_ids(ids)
+                    res = manage.remove_items_by_ids(ids, folders=folders)
                     self._send_json(200, res)
                     return
                 if action == "move":
@@ -483,7 +484,7 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                         self._send_json(400, {"ok": False, "error": "Missing 'folder'."})
                         return
                     allow_new_root = bool(body.get("allow_new_root"))
-                    res = manage.move_items_by_ids(ids, folder, allow_new_root=allow_new_root)
+                    res = manage.move_items_by_ids(ids, folder, allow_new_root=allow_new_root, folders=folders)
                     self._send_json(200, res)
                     return
                 if action == "set_status":

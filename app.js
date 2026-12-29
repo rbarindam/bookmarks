@@ -229,9 +229,12 @@
     showTimeEditor: false,
     currentFiltered: [],
     allMatching: [],
+    selectableOrder: [],
     selectedIds: new Set(),
-    lastSelectedId: null,
+    selectedFolders: new Set(),
+    lastSelected: null,
     draggingIds: [],
+    draggingFolders: [],
     authBusy: false,
   };
 
@@ -985,32 +988,75 @@
 
   function clearSelection({ silent = false } = {}) {
     state.selectedIds.clear();
-    state.lastSelectedId = null;
+    state.selectedFolders.clear();
+    state.lastSelected = null;
     if (!silent) render();
   }
 
-  function toggleItemSelection(itemId, { range = false } = {}) {
-    if (!state.serverOnline) return;
-    if (range && state.lastSelectedId) {
-      const ids = state.currentFiltered.map((it) => it.id);
-      const a = ids.indexOf(state.lastSelectedId);
-      const b = ids.indexOf(itemId);
+  function getSelectableEntries(scopeEl) {
+    if (scopeEl === els.sbFolders && els.sbFolders) {
+      const entries = [];
+      els.sbFolders.querySelectorAll("[data-folder-path]").forEach((el) => {
+        if (el.dataset.folderPath) entries.push({ kind: "folder", key: el.dataset.folderPath });
+      });
+      return entries;
+    }
+    return state.selectableOrder || [];
+  }
+
+  function addEntryToSelection(entry) {
+    if (entry.kind === "folder") state.selectedFolders.add(entry.key);
+    else state.selectedIds.add(entry.key);
+  }
+
+  function toggleSelection(kind, key, { range = false, scopeEl = null } = {}) {
+    if (!state.serverOnline || !key) return;
+    if (range && state.lastSelected) {
+      const entries = getSelectableEntries(scopeEl);
+      const a = entries.findIndex((it) => it.kind === state.lastSelected.kind && it.key === state.lastSelected.key);
+      const b = entries.findIndex((it) => it.kind === kind && it.key === key);
       if (a !== -1 && b !== -1) {
         const [start, end] = a < b ? [a, b] : [b, a];
-        for (let i = start; i <= end; i++) state.selectedIds.add(ids[i]);
-        state.lastSelectedId = itemId;
+        for (let i = start; i <= end; i++) addEntryToSelection(entries[i]);
+        state.lastSelected = { kind, key };
         render();
         return;
       }
     }
-    if (state.selectedIds.has(itemId)) state.selectedIds.delete(itemId);
-    else state.selectedIds.add(itemId);
-    state.lastSelectedId = itemId;
+    const set = kind === "folder" ? state.selectedFolders : state.selectedIds;
+    if (set.has(key)) set.delete(key);
+    else set.add(key);
+    state.lastSelected = { kind, key };
     render();
   }
 
-  function createDragGhost(count) {
-    const ghost = h("div", { className: "drag-ghost" }, `${count} item${count === 1 ? "" : "s"}`);
+  function toggleItemSelection(itemId, opts = {}) {
+    toggleSelection("item", itemId, opts);
+  }
+
+  function toggleFolderSelection(folderPath, opts = {}) {
+    toggleSelection("folder", folderPath, opts);
+  }
+
+  function formatSelectionLabel(itemCount, folderCount) {
+    const parts = [];
+    if (folderCount > 0) parts.push(`${folderCount} folder${folderCount === 1 ? "" : "s"}`);
+    if (itemCount > 0) parts.push(`${itemCount} item${itemCount === 1 ? "" : "s"}`);
+    return parts.join(", ");
+  }
+
+  function hasDraggedPayload(e) {
+    return (
+      state.draggingIds.length > 0 ||
+      state.draggingFolders.length > 0 ||
+      Boolean(e.dataTransfer?.types?.includes("application/x-bookmarks-items")) ||
+      Boolean(e.dataTransfer?.types?.includes("application/x-bookmarks-folders"))
+    );
+  }
+
+  function createDragGhost(label) {
+    const text = typeof label === "number" ? `${label} item${label === 1 ? "" : "s"}` : String(label);
+    const ghost = h("div", { className: "drag-ghost" }, text);
     document.body.appendChild(ghost);
     return ghost;
   }
@@ -1020,17 +1066,21 @@
       e.preventDefault();
       return;
     }
-    const ids = state.selectedIds.has(itemId) && state.selectedIds.size > 0
-      ? Array.from(state.selectedIds)
-      : [itemId];
+    const isSelected = state.selectedIds.has(itemId) && state.selectedIds.size > 0;
+    const ids = isSelected ? Array.from(state.selectedIds) : [itemId];
+    const folders = isSelected ? Array.from(state.selectedFolders) : [];
     state.draggingIds = ids;
+    state.draggingFolders = folders;
     e.dataTransfer.effectAllowed = "move";
     try {
       e.dataTransfer.setData("application/x-bookmarks-items", JSON.stringify(ids));
-      e.dataTransfer.setData("text/plain", ids.join(","));
+      if (folders.length > 0) {
+        e.dataTransfer.setData("application/x-bookmarks-folders", JSON.stringify(folders));
+      }
+      e.dataTransfer.setData("text/plain", [...folders, ...ids].join(","));
     } catch {}
-    if (ids.length > 1 && e.dataTransfer.setDragImage) {
-      const ghost = createDragGhost(ids.length);
+    if (ids.length + folders.length > 1 && e.dataTransfer.setDragImage) {
+      const ghost = createDragGhost(formatSelectionLabel(ids.length, folders.length));
       e.dataTransfer.setDragImage(ghost, 20, 16);
       setTimeout(() => ghost.remove(), 0);
     }
@@ -1039,29 +1089,86 @@
     document.querySelectorAll("[data-item-id]").forEach((el) => {
       if (ids.includes(el.dataset.itemId)) el.classList.add("is-dragging");
     });
+    document.querySelectorAll("[data-folder-path]").forEach((el) => {
+      if (folders.includes(el.dataset.folderPath)) el.classList.add("is-dragging");
+    });
+  }
+
+  function onFolderDragStart(e, folderPath) {
+    if (!state.serverOnline || !folderPath) {
+      e.preventDefault();
+      return;
+    }
+    const isSelected = state.selectedFolders.has(folderPath) && state.selectedFolders.size > 0;
+    const folders = isSelected ? Array.from(state.selectedFolders) : [folderPath];
+    const ids = isSelected ? Array.from(state.selectedIds) : [];
+    state.draggingFolders = folders;
+    state.draggingIds = ids;
+    e.dataTransfer.effectAllowed = "move";
+    try {
+      e.dataTransfer.setData("application/x-bookmarks-folders", JSON.stringify(folders));
+      if (ids.length > 0) {
+        e.dataTransfer.setData("application/x-bookmarks-items", JSON.stringify(ids));
+      }
+      e.dataTransfer.setData("text/plain", [...folders, ...ids].join(","));
+    } catch {}
+    if (folders.length + ids.length > 1 && e.dataTransfer.setDragImage) {
+      const ghost = createDragGhost(formatSelectionLabel(ids.length, folders.length));
+      e.dataTransfer.setDragImage(ghost, 20, 16);
+      setTimeout(() => ghost.remove(), 0);
+    } else if (e.dataTransfer.setDragImage) {
+      const ghost = createDragGhost(folderPath.split("/").pop() || folderPath);
+      e.dataTransfer.setDragImage(ghost, 20, 16);
+      setTimeout(() => ghost.remove(), 0);
+    }
+    els.statusBar.classList.add("drag-active");
+    document.body.classList.add("has-dragging");
+    document.querySelectorAll("[data-folder-path]").forEach((el) => {
+      if (folders.includes(el.dataset.folderPath)) el.classList.add("is-dragging");
+    });
+    document.querySelectorAll("[data-item-id]").forEach((el) => {
+      if (ids.includes(el.dataset.itemId)) el.classList.add("is-dragging");
+    });
   }
 
   function onItemDragEnd() {
     state.draggingIds = [];
+    state.draggingFolders = [];
     els.statusBar.classList.remove("drag-active");
     document.body.classList.remove("has-dragging");
     document.querySelectorAll(".drop-target").forEach((el) => el.classList.remove("drop-target"));
     document.querySelectorAll(".is-dragging").forEach((el) => el.classList.remove("is-dragging"));
   }
 
-  function parseDraggedIds(e) {
+  function parseDraggedPayload(e) {
     let ids = [];
+    let folders = [];
     try {
-      const raw = e.dataTransfer?.getData("application/x-bookmarks-items");
-      if (raw) ids = JSON.parse(raw);
+      const rawItems = e.dataTransfer?.getData("application/x-bookmarks-items");
+      if (rawItems) ids = JSON.parse(rawItems);
     } catch {}
-    if (!Array.isArray(ids) || ids.length === 0) ids = [...state.draggingIds];
-    return Array.isArray(ids) ? ids.filter(Boolean) : [];
+    try {
+      const rawFolders = e.dataTransfer?.getData("application/x-bookmarks-folders");
+      if (rawFolders) folders = JSON.parse(rawFolders);
+    } catch {}
+    if ((!Array.isArray(ids) || ids.length === 0) && state.draggingIds.length > 0) ids = [...state.draggingIds];
+    if ((!Array.isArray(folders) || folders.length === 0) && state.draggingFolders.length > 0) folders = [...state.draggingFolders];
+    return {
+      ids: Array.isArray(ids) ? ids.filter(Boolean) : [],
+      folders: Array.isArray(folders) ? folders.filter(Boolean) : [],
+    };
   }
 
-  async function bulkRemoveItems(ids) {
-    if (!state.serverOnline || !Array.isArray(ids) || ids.length === 0) return;
-    const { data } = await api("/api/bulk", { method: "POST", body: { action: "remove", ids } });
+  function parseDraggedIds(e) {
+    return parseDraggedPayload(e).ids;
+  }
+
+  async function bulkRemoveItems(ids, folders = []) {
+    if (!state.serverOnline) return;
+    const itemIds = Array.isArray(ids) ? ids.filter(Boolean) : [];
+    const folderPaths = Array.isArray(folders) ? folders.filter(Boolean) : [];
+    if (itemIds.length === 0 && folderPaths.length === 0) return;
+    const { data } = await api("/api/bulk", { method: "POST", body: { action: "remove", ids: itemIds, folders: folderPaths } });
     if (data.ok) {
       const removed = data.removed || [];
       if (data.undo) state.undo = data.undo;
@@ -1102,9 +1209,12 @@
     }
   }
 
-  async function bulkMoveItems(ids, targetFolder, { allowNewRoot = false } = {}) {
-    if (!state.serverOnline || !Array.isArray(ids) || ids.length === 0 || !targetFolder) return;
-    const body = { action: "move", ids, folder: targetFolder };
+  async function bulkMoveItems(ids, targetFolder, { allowNewRoot = false, folders = [] } = {}) {
+    if (!state.serverOnline || !targetFolder) return;
+    const itemIds = Array.isArray(ids) ? ids.filter(Boolean) : [];
+    const folderPaths = Array.isArray(folders) ? folders.filter(Boolean) : [];
+    if (itemIds.length === 0 && folderPaths.length === 0) return;
+    const body = { action: "move", ids: itemIds, folders: folderPaths, folder: targetFolder };
     if (allowNewRoot) body.allow_new_root = true;
     const { data } = await api("/api/bulk", {
       method: "POST",
@@ -1114,23 +1224,29 @@
       const moved = data.moved || [];
       if (data.undo) state.undo = data.undo;
       clearSelection({ silent: true });
-      showToast(
-        moved.length === 0
-          ? `Already in ${targetFolder}`
-          : moved.length === 1
-            ? `Moved "${moved[0].title}" to ${moved[0].to || moved[0].folder || targetFolder}`
-            : `Moved ${moved.length} items to ${targetFolder}`
-      );
+      if (data.warnings && data.warnings.length > 0 && moved.length === 0) {
+        showToast(data.warnings[0], true);
+      } else {
+        showToast(
+          moved.length === 0
+            ? `Already in ${targetFolder}`
+            : moved.length === 1
+              ? `Moved "${moved[0].title}" to ${moved[0].to || moved[0].folder || targetFolder}`
+              : `Moved ${moved.length} items to ${targetFolder}`
+        );
+      }
       await reloadCatalog();
     } else {
       showToast(data.error || `Could not move item(s) to ${targetFolder}`, true);
     }
   }
 
-  function openNewFolderMoveModal(ids) {
-    if (!state.serverOnline || !Array.isArray(ids) || ids.length === 0) return;
+  function openNewFolderMoveModal(ids, folders = []) {
+    const itemIds = Array.isArray(ids) ? ids.filter(Boolean) : [];
+    const folderPaths = Array.isArray(folders) ? folders.filter(Boolean) : [];
+    if (!state.serverOnline || (itemIds.length === 0 && folderPaths.length === 0)) return;
     const parentFolder = state.folder || "";
-    const countLabel = ids.length === 1 ? "1 item" : `${ids.length} items`;
+    const countLabel = formatSelectionLabel(itemIds.length, folderPaths.length);
     const locationText = parentFolder
       ? `inside "${parentFolder}"`
       : "at the top level";
@@ -1218,7 +1334,7 @@
       submitBtn.disabled = true;
       submitBtn.textContent = "Moving…";
       close();
-      await bulkMoveItems(ids, targetFolder, { allowNewRoot: !parentFolder });
+      await bulkMoveItems(itemIds, targetFolder, { allowNewRoot: !parentFolder, folders: folderPaths });
     });
 
     document.addEventListener("keydown", onKeyDown, true);
@@ -1229,7 +1345,7 @@
   function attachFolderDropHandlers(el, targetFolder) {
     if (!state.serverOnline || !targetFolder) return;
     el.addEventListener("dragover", (e) => {
-      if (state.draggingIds.length === 0 && !e.dataTransfer?.types?.includes("application/x-bookmarks-items")) return;
+      if (!hasDraggedPayload(e)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       el.classList.add("drop-target");
@@ -1241,11 +1357,12 @@
     el.addEventListener("drop", async (e) => {
       e.preventDefault();
       el.classList.remove("drop-target");
-      const ids = parseDraggedIds(e);
+      const { ids, folders } = parseDraggedPayload(e);
       state.draggingIds = [];
+      state.draggingFolders = [];
       els.statusBar.classList.remove("drag-active");
       document.body.classList.remove("has-dragging");
-      if (ids.length > 0) await bulkMoveItems(ids, targetFolder);
+      if (ids.length > 0 || folders.length > 0) await bulkMoveItems(ids, targetFolder, { folders });
     });
   }
 
@@ -1460,9 +1577,20 @@
       const st = folderStyleFor(root);
       const row = h("button", {
         type: "button",
-        className: `sb-row has-chip${state.folder === root ? " active" : ""}`,
-        title: state.serverOnline ? `${root} (drop items here to move)` : root,
-        onClick: () => (state.folder === root ? selectSmart("all") : selectFolder(root)),
+        className: `sb-row has-chip${state.folder === root ? " active" : ""}${state.selectedFolders.has(root) ? " is-selected" : ""}`,
+        draggable: state.serverOnline ? "true" : "false",
+        dataset: { folderPath: root },
+        title: state.serverOnline ? `${root} (drag to move, ⌘+Click to select, or drop items/folders here)` : root,
+        onDragstart: (e) => onFolderDragStart(e, root),
+        onDragend: onItemDragEnd,
+        onClick: (e) => {
+          if (e.metaKey || e.ctrlKey) {
+            e.preventDefault();
+            toggleFolderSelection(root, { range: e.shiftKey, scopeEl: els.sbFolders });
+            return;
+          }
+          state.folder === root ? selectSmart("all") : selectFolder(root);
+        },
       }, [
         h("span", { className: "f-ico", style: `background:${st.bg};color:${st.fg}` }, [
           svgIcon(["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"], 12.5, "currentColor", 0),
@@ -1490,8 +1618,19 @@
             const childName = sp.split("/").pop();
             const subRow = h("button", {
               type: "button",
-              className: `sb-row is-child${state.folder === sp ? " active" : ""}`,
-              onClick: () => selectFolder(sp),
+              className: `sb-row is-child${state.folder === sp ? " active" : ""}${state.selectedFolders.has(sp) ? " is-selected" : ""}`,
+              draggable: state.serverOnline ? "true" : "false",
+              dataset: { folderPath: sp },
+              onDragstart: (e) => onFolderDragStart(e, sp),
+              onDragend: onItemDragEnd,
+              onClick: (e) => {
+                if (e.metaKey || e.ctrlKey) {
+                  e.preventDefault();
+                  toggleFolderSelection(sp, { range: e.shiftKey, scopeEl: els.sbFolders });
+                  return;
+                }
+                selectFolder(sp);
+              },
             }, [
               h("span", { className: "sb-sub-ico" }, [
                 svgIcon(["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"], 12, "none", 1.75),
@@ -1701,13 +1840,13 @@
 
     // Active filter / multi-select chips
     els.activeFilters.innerHTML = "";
-    const selCount = state.selectedIds.size;
+    const selCount = state.selectedIds.size + state.selectedFolders.size;
     if (hasActiveFilter() || selCount > 0) {
       els.activeFilters.hidden = false;
       if (selCount > 0) {
         els.activeFilters.appendChild(
           h("span", { className: "selection-pill" }, [
-            h("strong", {}, `${selCount} selected`),
+            h("strong", {}, `${formatSelectionLabel(state.selectedIds.size, state.selectedFolders.size)} selected`),
             " · drag onto a folder, status, or trash",
             h("button", {
               className: "selection-clear-x",
@@ -1882,22 +2021,6 @@
       );
     }
 
-    if (state.serverOnline) {
-      frameChildren.push(
-        h("span", {
-          className: `select-check${isSelected ? " checked" : ""}`,
-          role: "checkbox",
-          "aria-checked": isSelected ? "true" : "false",
-          "aria-label": `Select ${item.title}`,
-          title: isSelected ? "Deselect" : "Select (⌘+Click or drag)",
-          onClick: (e) => {
-            e.stopPropagation();
-            toggleItemSelection(item.id, { range: e.shiftKey });
-          },
-        }, isSelected ? svgIcon(["M5 13l4 4L19 7"], 11) : null)
-      );
-    }
-
     if (item.rating !== null && item.rating !== undefined) {
       frameChildren.push(
         h("span", { className: "i-rating", title: `Rated ${Number(item.rating).toFixed(1)} / 10` }, [
@@ -1964,15 +2087,10 @@
         }
       },
       onClick: (e) => {
-        if (e.target.closest("a, .select-check")) return;
+        if (e.target.closest("a")) return;
         if (e.metaKey || e.ctrlKey) {
           e.preventDefault();
-          toggleItemSelection(item.id);
-          return;
-        }
-        if (e.shiftKey) {
-          e.preventDefault();
-          toggleItemSelection(item.id, { range: true });
+          toggleItemSelection(item.id, { range: e.shiftKey, scopeEl: els.catalogContainer });
           return;
         }
         openModal(item.id);
@@ -1983,11 +2101,23 @@
 
   function createFolderTile(folder) {
     const st = folderStyleFor(folder.fullPath);
+    const isSelected = state.selectedFolders.has(folder.fullPath);
     const tile = h("button", {
       type: "button",
-      className: "f-card",
-      title: state.serverOnline ? `${folder.fullPath} (drop items here to move)` : folder.fullPath,
-      onClick: () => selectFolder(folder.fullPath),
+      className: `f-card${isSelected ? " is-selected" : ""}`,
+      draggable: state.serverOnline ? "true" : "false",
+      dataset: { folderPath: folder.fullPath },
+      title: state.serverOnline ? `${folder.fullPath} (drag to move, ⌘+Click to select, or drop items/folders here)` : folder.fullPath,
+      onDragstart: (e) => onFolderDragStart(e, folder.fullPath),
+      onDragend: onItemDragEnd,
+      onClick: (e) => {
+        if (e.metaKey || e.ctrlKey) {
+          e.preventDefault();
+          toggleFolderSelection(folder.fullPath, { range: e.shiftKey, scopeEl: els.catalogContainer });
+          return;
+        }
+        selectFolder(folder.fullPath);
+      },
     }, [
       h("span", { className: "f-card-ico", style: `background:${st.bg};color:${st.fg}` }, [
         svgIcon(["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"], 15.5, "currentColor", 0),
@@ -2004,11 +2134,11 @@
     const tile = h("div", {
       className: "f-card f-card--ghost",
       role: "button",
-      "aria-label": "Drop items here to create a new folder",
-      title: "Drop items here to create a new folder",
+      "aria-label": "Drop items or folders here to create a new folder",
+      title: "Drop items or folders here to create a new folder",
     }, "+ new folder");
     tile.addEventListener("dragover", (e) => {
-      if (state.draggingIds.length === 0 && !e.dataTransfer?.types?.includes("application/x-bookmarks-items")) return;
+      if (!hasDraggedPayload(e)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       tile.classList.add("drop-target");
@@ -2020,11 +2150,12 @@
     tile.addEventListener("drop", (e) => {
       e.preventDefault();
       tile.classList.remove("drop-target");
-      const ids = parseDraggedIds(e);
+      const { ids, folders } = parseDraggedPayload(e);
       state.draggingIds = [];
+      state.draggingFolders = [];
       els.statusBar.classList.remove("drag-active");
       document.body.classList.remove("has-dragging");
-      if (ids.length > 0) openNewFolderMoveModal(ids);
+      if (ids.length > 0 || folders.length > 0) openNewFolderMoveModal(ids, folders);
     });
     return tile;
   }
@@ -2051,12 +2182,7 @@
           onClick: (e) => {
             if (e.metaKey || e.ctrlKey) {
               e.preventDefault();
-              toggleItemSelection(item.id);
-              return;
-            }
-            if (e.shiftKey) {
-              e.preventDefault();
-              toggleItemSelection(item.id, { range: true });
+              toggleItemSelection(item.id, { range: e.shiftKey, scopeEl: els.catalogContainer });
               return;
             }
             openModal(item.id);
@@ -2064,18 +2190,6 @@
         }, [
           h("div", { className: `l-thumb${isDiagram ? " is-diagram" : ""}` }, [
             thumb ? h("img", { src: thumb, alt: item.title, loading: "lazy", draggable: "false" }) : null,
-            state.serverOnline
-              ? h("span", {
-                  className: `select-check l-select-check${isSelected ? " checked" : ""}`,
-                  role: "checkbox",
-                  "aria-checked": isSelected ? "true" : "false",
-                  "aria-label": `Select ${item.title}`,
-                  onClick: (e) => {
-                    e.stopPropagation();
-                    toggleItemSelection(item.id, { range: e.shiftKey });
-                  },
-                }, isSelected ? svgIcon(["M5 13l4 4L19 7"], 10) : null)
-              : null,
           ]),
           h("div", { className: "l-title-col" }, [
             h("span", { className: "l-title" }, [
@@ -2203,7 +2317,10 @@
         ]),
       ]);
       const fFlow = h("div", { className: "f-flow" });
-      for (const f of childFolders) fFlow.appendChild(createFolderTile(f));
+      for (const f of childFolders) {
+        fFlow.appendChild(createFolderTile(f));
+        state.selectableOrder.push({ kind: "folder", key: f.fullPath });
+      }
       if (state.serverOnline) fFlow.appendChild(createNewFolderGhostTile());
       fSection.appendChild(fFlow);
       container.appendChild(fSection);
@@ -2229,6 +2346,7 @@
       }
       section.appendChild(renderGrid(directFiles));
       container.appendChild(section);
+      for (const it of directFiles) state.selectableOrder.push({ kind: "item", key: it.id });
       state.currentFiltered = directFiles;
       return;
     }
@@ -2250,6 +2368,7 @@
       ]);
       rSection.appendChild(renderGrid(shownItems));
       container.appendChild(rSection);
+      for (const it of shownItems) state.selectableOrder.push({ kind: "item", key: it.id });
       state.currentFiltered = shownItems;
     }
   }
@@ -2259,6 +2378,7 @@
     container.innerHTML = "";
     state.currentFiltered = filtered;
     state.allMatching = filtered;
+    state.selectableOrder = [];
 
     if (getVisibleItems().length === 0) {
       container.appendChild(
@@ -2285,19 +2405,23 @@
     }
     if (state.view === "list") {
       container.appendChild(createListView(filtered));
+      state.selectableOrder = filtered.map((it) => ({ kind: "item", key: it.id }));
       return;
     }
     if (state.view === "grid") {
       container.appendChild(renderGrid(filtered));
+      state.selectableOrder = filtered.map((it) => ({ kind: "item", key: it.id }));
       return;
     }
 
     const shelves = buildBookmarksGroups(filtered);
     if (shelves.length === 1 && state.folder) {
       container.appendChild(renderGrid(filtered));
+      state.selectableOrder = filtered.map((it) => ({ kind: "item", key: it.id }));
       return;
     }
     for (const grp of shelves) {
+      for (const it of grp.items) state.selectableOrder.push({ kind: "item", key: it.id });
       const section = h("section", { className: "sec-block" }, [
         h("div", { className: "sec-head" }, [
           h("button", {
@@ -2321,7 +2445,7 @@
     for (const id of Array.from(state.selectedIds)) {
       if (!validIds.has(id)) state.selectedIds.delete(id);
     }
-    document.body.classList.toggle("has-selection", state.selectedIds.size > 0);
+    document.body.classList.toggle("has-selection", state.selectedIds.size > 0 || state.selectedFolders.size > 0);
     document.querySelectorAll("#viewSeg .hv-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.view === state.view);
     });
@@ -4354,10 +4478,14 @@
   }
 
   function deleteSelectedWithConfirm() {
-    if (!state.serverOnline || state.selectedIds.size === 0) return;
+    if (!state.serverOnline || (state.selectedIds.size === 0 && state.selectedFolders.size === 0)) return;
     const ids = Array.from(state.selectedIds);
-    if (ids.length === 1 || window.confirm(`Delete ${ids.length} selected item(s)? (You can undo immediately after.)`)) {
-      bulkRemoveItems(ids);
+    const folders = Array.from(state.selectedFolders);
+    const label = formatSelectionLabel(ids.length, folders.length);
+    if (folders.length === 0 && ids.length === 1) {
+      bulkRemoveItems(ids, folders);
+    } else if (window.confirm(`Delete ${label} (including all items inside selected folders)? (You can undo immediately after.)`)) {
+      bulkRemoveItems(ids, folders);
     }
   }
 
@@ -4475,12 +4603,12 @@
 
     // Trash FAB (click + drop)
     els.trashFab.addEventListener("click", () => {
-      if (state.selectedIds.size === 0) { showToast("Select items or drag them here to delete"); return; }
+      if (state.selectedIds.size === 0 && state.selectedFolders.size === 0) { showToast("Select items or folders, or drag them here to delete"); return; }
       deleteSelectedWithConfirm();
     });
     els.trashFab.addEventListener("dragover", (e) => {
       if (!state.serverOnline) return;
-      if (state.draggingIds.length === 0 && !e.dataTransfer?.types?.includes("application/x-bookmarks-items")) return;
+      if (!hasDraggedPayload(e)) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
       els.trashFab.classList.add("drop-target");
@@ -4495,9 +4623,10 @@
       els.trashFab.classList.remove("drop-target");
       els.statusBar.classList.remove("drag-active");
       document.body.classList.remove("has-dragging");
-      const ids = parseDraggedIds(e);
+      const { ids, folders } = parseDraggedPayload(e);
       state.draggingIds = [];
-      bulkRemoveItems(ids);
+      state.draggingFolders = [];
+      bulkRemoveItems(ids, folders);
     });
 
     els.searchInput.addEventListener("input", () => {
@@ -4603,7 +4732,7 @@
         else if (!els.sortMenu.hidden) closeSortMenu();
         else if (!els.addModal.hidden) closeAddModal();
         else if (!els.detailModal.hidden) closeModal();
-        else if (state.selectedIds.size > 0) clearSelection();
+        else if (state.selectedIds.size > 0 || state.selectedFolders.size > 0) clearSelection();
         return;
       }
       if (!els.detailModal.hidden && !inField && state.modalMode === "view") {
@@ -4612,7 +4741,7 @@
         return;
       }
       if (!inField && els.detailModal.hidden && els.addModal.hidden) {
-        if ((e.metaKey || e.altKey) && (e.key === "Backspace" || e.key === "Delete") && state.selectedIds.size > 0 && state.serverOnline) {
+        if ((e.metaKey || e.altKey) && (e.key === "Backspace" || e.key === "Delete") && (state.selectedIds.size > 0 || state.selectedFolders.size > 0) && state.serverOnline) {
           e.preventDefault(); deleteSelectedWithConfirm(); return;
         }
         if (e.key === "/") { e.preventDefault(); els.searchInput.focus(); return; }

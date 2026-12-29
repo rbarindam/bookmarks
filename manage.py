@@ -7987,23 +7987,58 @@ def cmd_redo(_args: argparse.Namespace) -> int:
     return 0 if res.get("ok") else 1
 
 
-def remove_items_by_ids(item_ids: Sequence[str], *, keep_empty_parent: bool = False) -> Dict[str, Any]:
-    """Programmatically remove one or more entries with a single undo snapshot."""
+def _match_folder_prefix(item_folder: str, target_folders: Sequence[str]) -> Optional[str]:
+    """Return the matching folder from target_folders if item_folder equals or is nested under it."""
+    norm = (item_folder or "").strip("/")
+    for f in target_folders:
+        if norm == f or norm.startswith(f + "/"):
+            return f
+    return None
+
+
+def _dedupe_top_folders(folders: Sequence[str]) -> List[str]:
+    """Normalize folder paths and drop strict descendants of other included folders."""
+    cleaned = sorted({str(f).strip().strip("/") for f in folders if str(f).strip().strip("/")})
+    result: List[str] = []
+    for f in cleaned:
+        if any(f.startswith(parent + "/") for parent in result):
+            continue
+        result.append(f)
+    return result
+
+
+def remove_items_by_ids(
+    item_ids: Sequence[str],
+    *,
+    keep_empty_parent: bool = False,
+    folders: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Programmatically remove one or more entries (and/or whole folders) with a single undo snapshot."""
     ensure_catalog_files()
     want = set(i for i in item_ids if i)
-    if not want:
+    top_folders = _dedupe_top_folders(folders or [])
+    if not want and not top_folders:
         return {"ok": True, "status": "unchanged", "removed": [], "item_count": len(load_catalog()["items"])}
     items_before = load_catalog()["items"]
     items = load_catalog()["items"]
-    to_remove = [it for it in items if it["id"] in want]
+    to_remove = [
+        it for it in items
+        if it["id"] in want or (top_folders and _match_folder_prefix(it.get("folder") or "", top_folders))
+    ]
     if not to_remove:
         return {"ok": True, "status": "not-found", "removed": [], "item_count": len(items)}
 
     thumbs = [it.get("thumbnail") or "" for it in to_remove if it.get("thumbnail")]
-    label = f"Remove '{to_remove[0]['title']}'" if len(to_remove) == 1 else f"Remove {len(to_remove)} items"
+    if top_folders and not want and len(top_folders) == 1:
+        label = f"Remove folder '{top_folders[0]}' ({len(to_remove)} item(s))"
+    elif len(to_remove) == 1:
+        label = f"Remove '{to_remove[0]['title']}'"
+    else:
+        label = f"Remove {len(to_remove)} items"
     push_undo_snapshot(label, items_before, backup_thumbs=thumbs)
 
-    kept = [it for it in items if it["id"] not in want]
+    remove_ids = {it["id"] for it in to_remove}
+    kept = [it for it in items if it["id"] not in remove_ids]
     removed_info = []
     for m in to_remove:
         thumb = m.get("thumbnail") or ""
@@ -8032,17 +8067,36 @@ def move_items_by_ids(
     *,
     allow_new_root: bool = False,
     franchise: Optional[str] = None,
+    folders: Optional[Sequence[str]] = None,
 ) -> Dict[str, Any]:
     ensure_catalog_files()
     want = set(i for i in item_ids if i)
+    top_folders = _dedupe_top_folders(folders or [])
+    dest_norm = str(to_folder or "").strip().strip("/")
     items_before = load_catalog()["items"]
     items = load_catalog()["items"]
     moved = []
     warnings: List[str] = []
-    for it in items:
-        if it["id"] not in want:
+
+    valid_folders: List[str] = []
+    for f in top_folders:
+        if dest_norm == f or dest_norm.startswith(f + "/"):
+            warnings.append(f"Cannot move folder '{f}' into itself or its subfolder '{dest_norm}'.")
             continue
-        target_f, f_warns = normalize_folder(to_folder, it.get("type") or "link", allow_new_root=allow_new_root)
+        valid_folders.append(f)
+
+    for it in items:
+        src_folder = _match_folder_prefix(it.get("folder") or "", valid_folders) if valid_folders else None
+        if src_folder:
+            folder_name = src_folder.rsplit("/", 1)[-1]
+            cur_norm = (it.get("folder") or "").strip("/")
+            rel = "" if cur_norm == src_folder else cur_norm[len(src_folder) + 1:]
+            raw_dest = f"{dest_norm}/{folder_name}" + (f"/{rel}" if rel else "")
+        elif it["id"] in want:
+            raw_dest = dest_norm
+        else:
+            continue
+        target_f, f_warns = normalize_folder(raw_dest, it.get("type") or "link", allow_new_root=allow_new_root)
         warnings.extend(f_warns)
         if it.get("folder") != target_f:
             it["folder"] = target_f
@@ -8050,11 +8104,11 @@ def move_items_by_ids(
             sync_item_thumbnail_location(it)
             it["updated_at"] = now_iso()
             moved.append({"id": it["id"], "title": it["title"], "folder": target_f})
-        if franchise:
+        if franchise and not src_folder:
             _auto_group_franchise(items, it, franchise, warnings)
     collapsed = _collapse_single_anime_subfolders(items) if moved else []
     if moved or collapsed:
-        push_undo_snapshot(f"Move {len(moved)} item(s) to {to_folder}", items_before)
+        push_undo_snapshot(f"Move {len(moved)} item(s) to {dest_norm}", items_before)
         save_catalog(items)
     return {
         "ok": True,

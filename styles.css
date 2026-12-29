@@ -1384,6 +1384,14 @@ textarea::placeholder {
   box-shadow: 0 0 0 2px var(--brand), var(--shadow-hover);
   background: color-mix(in srgb, var(--brand) 8%, var(--surface));
 }
+.f-card.is-dragging,
+.sb-row.is-dragging {
+  opacity: 0.45;
+}
+.f-card.is-selected,
+.sb-row.is-selected {
+  box-shadow: 0 0 0 2px var(--brand);
+}
 
 .f-card-ico {
   width: 32px;
@@ -1637,41 +1645,6 @@ body.has-dragging .f-card--ghost {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   opacity: 0.72;
-}
-
-/* Selection check overlaid cleanly on media */
-.select-check {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: 1.8px solid rgba(255, 255, 255, 0.9);
-  background: rgba(15, 23, 42, 0.56);
-  color: #ffffff;
-  display: grid;
-  place-items: center;
-  opacity: 0;
-  transform: scale(0.92);
-  cursor: pointer;
-  z-index: 4;
-  transition: opacity 130ms ease, transform 130ms ease, background 130ms ease;
-}
-
-.i-card:hover .select-check,
-.i-card:focus-within .select-check,
-.l-row:hover .select-check,
-.l-row:focus-within .select-check,
-body.has-selection .select-check,
-.select-check.checked {
-  opacity: 1;
-  transform: scale(1);
-}
-
-.select-check.checked {
-  background: var(--brand);
-  border-color: var(--brand);
 }
 
 /* Top-right glass rating pill */
@@ -2127,20 +2100,6 @@ body.has-selection .select-check,
 
 .l-thumb.is-diagram img {
   object-fit: contain;
-}
-
-.l-select-check {
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%) scale(0.92);
-  width: 20px;
-  height: 20px;
-}
-
-.l-row:hover .l-select-check,
-body.has-selection .l-select-check,
-.l-select-check.checked {
-  transform: translate(-50%, -50%) scale(1);
 }
 
 .l-title-col {
