@@ -9,7 +9,9 @@ or press Run in PyCharm. Opening index.html via file:// still works as a read-on
 from __future__ import annotations
 
 import argparse
+import atexit
 import base64
+import errno
 import functools
 import http.server
 import json
@@ -18,8 +20,10 @@ import os
 import re
 import socketserver
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 import webbrowser
 from pathlib import Path
@@ -249,10 +253,50 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
             else:
                 self._send_json(200, {"skills": []})
             return
+        if path == "/api/auth/status":
+            self._send_json(200, {"ok": True, **LOCK_MONITOR.snapshot()})
+            return
+        if path == "/api/auth/events":
+            self._stream_auth_events()
+            return
         if not self._is_allowed_relpath(self.path):
             self.send_error(404, "Not found")
             return
         super().do_GET()
+
+    def _stream_auth_events(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store, no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+
+        def _send_sse(event_name: str, payload: Dict[str, Any]) -> None:
+            raw = f"event: {event_name}\ndata: {json.dumps(payload)}\n\n".encode("utf-8")
+            self.wfile.write(raw)
+            self.wfile.flush()
+
+        try:
+            snap = LOCK_MONITOR.snapshot()
+            seen_epoch = int(snap["lock_epoch"])
+            _send_sse("ready", snap)
+            while True:
+                new_epoch, screen_locked, source, stopping = LOCK_MONITOR.wait_for_change(seen_epoch, timeout=15.0)
+                if stopping:
+                    break
+                if new_epoch != seen_epoch:
+                    seen_epoch = new_epoch
+                    _send_sse("locked", {
+                        "lock_epoch": new_epoch,
+                        "screen_locked": screen_locked,
+                        "source": source or "screen_locked",
+                    })
+                else:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
 
     def do_HEAD(self) -> None:
         if not self._is_local_host() or not self._is_allowed_relpath(self.path):
@@ -575,11 +619,12 @@ class CatalogRequestHandler(http.server.SimpleHTTPRequestHandler):
                 return
             if path == "/api/auth/private":
                 ok, res = authenticate_device_owner("Authenticate to show private bookmarks.")
-                self._send_json(200 if ok else 401, res)
+                self._send_json(200 if ok else 401, {**res, **LOCK_MONITOR.snapshot()})
                 return
             if path == "/api/shutdown":
                 with manage.CATALOG_LOCK:
                     pass
+                LOCK_MONITOR.stop()
                 self._send_json(200, {"ok": True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
@@ -753,9 +798,167 @@ class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
     daemon_threads = True
 
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return
+        if isinstance(exc, OSError) and exc.errno in {errno.EPIPE, errno.ECONNRESET, errno.ECONNABORTED}:
+            return
+        super().handle_error(request, client_address)
+
+
+class DeviceLockMonitor:
+    """Watches macOS screen lock / sleep events via `bin/bookmarks-auth --watch-lock`."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self._stopping = False
+        self._proc: Optional[subprocess.Popen[str]] = None
+        self._thread: Optional[threading.Thread] = None
+        self._lock_epoch = 0
+        self._screen_locked = False
+        self._watch_active = False
+        self._last_source: Optional[str] = None
+
+    def snapshot(self) -> Dict[str, Any]:
+        with self._lock:
+            return {
+                "lock_epoch": self._lock_epoch,
+                "screen_locked": self._screen_locked,
+                "watch_active": self._watch_active,
+                "last_lock_source": self._last_source,
+            }
+
+    def wait_for_change(self, seen_epoch: int, timeout: float = 15.0) -> Tuple[int, bool, Optional[str], bool]:
+        with self._cond:
+            if not self._stopping and self._lock_epoch == seen_epoch:
+                self._cond.wait(timeout=timeout)
+            return self._lock_epoch, self._screen_locked, self._last_source, self._stopping
+
+    def start(self) -> None:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._stopping = False
+            self._thread = threading.Thread(target=self._run, name="bookmarks-lock-monitor", daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        with self._cond:
+            self._stopping = True
+            proc = self._proc
+            self._proc = None
+            self._watch_active = False
+            self._cond.notify_all()
+        if proc is not None:
+            try:
+                if proc.stdin:
+                    proc.stdin.close()
+            except Exception:
+                pass
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
+    def _run(self) -> None:
+        while True:
+            with self._lock:
+                if self._stopping:
+                    return
+            _ensure_auth_binary()
+            if not AUTH_BIN_PATH.exists():
+                time.sleep(5.0)
+                continue
+            proc: Optional[subprocess.Popen[str]] = None
+            try:
+                proc = subprocess.Popen(
+                    [str(AUTH_BIN_PATH), "--watch-lock"],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    bufsize=1,
+                )
+            except Exception:
+                time.sleep(5.0)
+                continue
+            with self._cond:
+                if self._stopping:
+                    try:
+                        proc.terminate()
+                    except Exception:
+                        pass
+                    return
+                self._proc = proc
+            try:
+                assert proc.stdout is not None
+                for raw_line in proc.stdout:
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    try:
+                        msg = json.loads(line)
+                    except Exception:
+                        continue
+                    if not isinstance(msg, dict):
+                        continue
+                    evt = str(msg.get("event") or "")
+                    source = str(msg.get("source") or "") or None
+                    with self._cond:
+                        if evt == "ready":
+                            self._watch_active = True
+                            if msg.get("locked") is True:
+                                self._screen_locked = True
+                        elif evt == "locked":
+                            self._screen_locked = True
+                            self._lock_epoch += 1
+                            self._last_source = source or "screen_locked"
+                            self._cond.notify_all()
+                        elif evt == "unlocked":
+                            self._screen_locked = False
+            except Exception:
+                pass
+            finally:
+                with self._cond:
+                    if self._proc is proc:
+                        self._proc = None
+                    self._watch_active = False
+                try:
+                    if proc.stdin:
+                        proc.stdin.close()
+                except Exception:
+                    pass
+                try:
+                    proc.wait(timeout=1)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+            with self._lock:
+                if self._stopping:
+                    return
+            time.sleep(2.0)
+
+
+LOCK_MONITOR = DeviceLockMonitor()
+atexit.register(LOCK_MONITOR.stop)
+
 
 def _ensure_auth_binary() -> None:
-    if AUTH_BIN_PATH.exists():
+    needs_build = not AUTH_BIN_PATH.exists()
+    if not needs_build and AUTH_SRC_PATH.exists():
+        try:
+            needs_build = AUTH_BIN_PATH.stat().st_mtime < AUTH_SRC_PATH.stat().st_mtime
+        except OSError:
+            needs_build = False
+    if not needs_build:
         return
     if not AUTH_SRC_PATH.exists():
         return
@@ -807,6 +1010,7 @@ def serve(port: int = 8000, open_browser: bool = False) -> None:
     manage.ensure_catalog_files()
     manage.purge_expired_trash()
     _ensure_auth_binary()
+    LOCK_MONITOR.start()
     handler = functools.partial(CatalogRequestHandler, directory=str(ROOT_DIR))
     httpd = None
     chosen_port = port
@@ -835,6 +1039,8 @@ def serve(port: int = 8000, open_browser: bool = False) -> None:
             httpd.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
+    finally:
+        LOCK_MONITOR.stop()
 
 
 def main() -> None:

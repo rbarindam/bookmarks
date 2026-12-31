@@ -67,6 +67,15 @@
       hillsLight: ["#d19aa1", "#a36871", "#633c44"],
       hillsDark: ["#542932", "#381c23", "#1c1014"],
     },
+    __private__: {
+      label: "Private",
+      desc: "Private bookmarks · auto-locks when the timer ends or your device locks.",
+      skyLight: ["#f2effd", "#e4ddfb", "#eee4f8", "#e8eafb"],
+      skyDark: ["#171526", "#231c3d", "#181629", "#0f0e1c"],
+      sunLight: "#c4b5fd", sunDark: "#a78bfa",
+      hillsLight: ["#9488bf", "#665996", "#3d3563"],
+      hillsDark: ["#332959", "#221b3d", "#131024"],
+    },
     Movies: {
       desc: "Films to watch, rewatch, and remember.",
       skyLight: ["#fff3e6", "#fde2c4", "#f9d5c0", "#f6e7dc"],
@@ -217,6 +226,8 @@
   const TRASH_SORT_OPTION = { value: "deleted", label: "Recently deleted" };
   const TRASH_RETENTION_DAYS = 30;
   const TRASH_CLEANUP_DAYS = 5;
+  const PRIVATE_TIMER_DEFAULT_MS = 100 * 60 * 1000;
+  const PRIVATE_TIMER_EXTEND_MS = 30 * 60 * 1000;
 
   const THEME_ORDER = ["auto", "light", "dark"];
   const mqlDark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
@@ -231,7 +242,7 @@
     serverOnline: false,
     undo: { available: false, count: 0, latest: null, redo: { available: false, count: 0, latest: null } },
     folder: "",
-    smart: "all", // "all" | "highlight" | "recent"
+    smart: "all", // "all" | "highlight" | "recent" | "private" | "trash"
     statusFilter: "",
     tag: "",
     query: "",
@@ -241,6 +252,12 @@
     themeMode: "auto",
     columnCount: null,
     hidePrivate: true,
+    privateLockDeadlineMs: 0,
+    privateLockTotalMs: PRIVATE_TIMER_DEFAULT_MS,
+    privateTimerHovered: false,
+    optionHeld: false,
+    shiftHeld: false,
+    privateUnlockEpoch: null,
     scrolledSlim: false,
     editingHeroDesc: false,
     modalItemId: null,
@@ -300,6 +317,11 @@
     heroStatBookmarkSvg: document.getElementById("heroStatBookmarkSvg"),
     heroStatTrashSvg: document.getElementById("heroStatTrashSvg"),
     fabDock: document.getElementById("fabDock"),
+    privTimerBtn: document.getElementById("privTimerBtn"),
+    privTimerArc: document.getElementById("privTimerArc"),
+    privTimerTime: document.getElementById("privTimerTime"),
+    privTimerMins: document.getElementById("privTimerMins"),
+    privTimerSecs: document.getElementById("privTimerSecs"),
     themeToggle: document.getElementById("themeToggle"),
     themeIconAuto: document.getElementById("themeIconAuto"),
     themeIconLight: document.getElementById("themeIconLight"),
@@ -891,6 +913,10 @@
     return state.smart === "trash";
   }
 
+  function inPrivateView() {
+    return state.smart === "private" && !state.hidePrivate;
+  }
+
   function deletedMs(item) {
     const raw = item?.trashed_at || "";
     const ms = raw ? Date.parse(raw) : 0;
@@ -936,12 +962,18 @@
     return state.items.filter((it) => !isTrashed(it) && (!state.hidePrivate || !it.nsfw));
   }
 
+  function getActivePrivateItems() {
+    return state.items.filter((it) => !isTrashed(it) && Boolean(it.nsfw));
+  }
+
   function getTrashItems() {
     return state.items.filter((it) => isTrashed(it) && (!state.hidePrivate || !it.nsfw));
   }
 
   function getVisibleItems() {
-    return inTrashView() ? getTrashItems() : getActiveItems();
+    if (inTrashView()) return getTrashItems();
+    if (inPrivateView()) return getActivePrivateItems();
+    return getActiveItems();
   }
 
   function getHighlightItems(pool) {
@@ -959,7 +991,7 @@
 
   function getScopeItems() {
     const base = getVisibleItems();
-    if (inTrashView()) {
+    if (inTrashView() || inPrivateView()) {
       return state.folder ? base.filter((it) => isInFolder(it.folder, state.folder)) : base;
     }
     if (state.folder) return base.filter((it) => isInFolder(it.folder, state.folder));
@@ -1054,10 +1086,10 @@
     return result;
   }
 
-  function selectFolder(path, { keepFilters = true, stayInTrash = false } = {}) {
+  function selectFolder(path, { keepFilters = true, stayInTrash = false, stayInPrivate = false } = {}) {
     const wasTrash = inTrashView();
     state.folder = path;
-    state.smart = stayInTrash ? "trash" : "all";
+    state.smart = stayInTrash ? "trash" : (stayInPrivate && !state.hidePrivate ? "private" : "all");
     if (wasTrash && !stayInTrash && state.sort === "deleted") {
       state.sort = "recent";
     }
@@ -1078,6 +1110,10 @@
   }
 
   function selectSmart(smartKey) {
+    if (smartKey === "private" && state.hidePrivate) {
+      handlePrivateFolderClick();
+      return;
+    }
     const wasTrash = inTrashView();
     state.folder = "";
     state.smart = smartKey;
@@ -1739,6 +1775,17 @@
       }
       return baseCfg;
     }
+    if (inPrivateView()) {
+      const baseCfg = HERO_THEMES.__private__;
+      if (state.folder) {
+        return {
+          ...baseCfg,
+          label: state.folder.split("/").pop() || state.folder,
+          desc: `Private items inside ${state.folder} · auto-locks when the timer ends or your device locks.`,
+        };
+      }
+      return baseCfg;
+    }
     if (state.folder) {
       const root = rootFolderOf(state.folder);
       const baseCfg = HERO_THEMES[root] || HERO_THEMES[""];
@@ -1819,6 +1866,38 @@
           }
         });
       }
+    } else if (inPrivateView()) {
+      if (!state.folder) {
+        els.breadcrumbs.appendChild(h("h1", { className: "hero-title", id: "heroTitle" }, "Private"));
+      } else {
+        els.breadcrumbs.appendChild(
+          h("button", {
+            type: "button",
+            className: "hero-crumb",
+            title: "Back to Private",
+            onClick: () => selectSmart("private"),
+          }, "Private")
+        );
+        const parts = state.folder.split("/").filter(Boolean);
+        let acc = "";
+        parts.forEach((part, idx) => {
+          acc = acc ? `${acc}/${part}` : part;
+          const target = acc;
+          els.breadcrumbs.appendChild(h("span", { className: "hero-crumb-sep", "aria-hidden": "true" }, "/"));
+          if (idx === parts.length - 1) {
+            els.breadcrumbs.appendChild(h("h1", { className: "hero-title", id: "heroTitle" }, part));
+          } else {
+            els.breadcrumbs.appendChild(
+              h("button", {
+                type: "button",
+                className: "hero-crumb",
+                title: `Go to ${target} in Private`,
+                onClick: () => selectFolder(target, { stayInPrivate: true }),
+              }, part)
+            );
+          }
+        });
+      }
     } else if (!state.folder) {
       els.breadcrumbs.appendChild(h("h1", { className: "hero-title", id: "heroTitle" }, cfg.label));
     } else {
@@ -1851,8 +1930,8 @@
       });
     }
 
-    // Description row + borderless edit button (NEVER shown for Home / smart views / Trash)
-    const canEditDesc = Boolean(!inTrashView() && state.folder && state.serverOnline);
+    // Description row + borderless edit button (NEVER shown for Home / smart views / Trash / Private)
+    const canEditDesc = Boolean(!inTrashView() && !inPrivateView() && state.folder && state.serverOnline);
     if (state.editingHeroDesc && canEditDesc) {
       els.heroDesc.hidden = true;
       els.heroEditBtn.hidden = true;
@@ -1876,6 +1955,7 @@
 
   function renderSidebar() {
     const base = getActiveItems();
+    const privateItems = getActivePrivateItems();
     const trashItems = getTrashItems();
     const highlightCnt = getHighlightItems(base).length;
     const recentCnt = Math.min(RECENT_LIMIT, base.length);
@@ -1922,17 +2002,18 @@
     }
 
     if (hasPrivate || state.serverOnline) {
+      const privActive = inPrivateView();
       const privRow = h("button", {
         type: "button",
-        className: `sb-row${!state.hidePrivate ? " is-private-shown" : ""}${state.authBusy ? " is-authenticating" : ""}`,
+        className: `sb-row is-private${privActive ? " active" : ""}${!state.hidePrivate && !privActive ? " is-private-shown" : ""}${state.authBusy ? " is-authenticating" : ""}`,
         title: state.hidePrivate
-          ? "Touch ID to reveal private items · drop items here to lock"
-          : "Private items visible — click to hide · drop items here to unlock",
-        onClick: handlePrivateToggle,
+          ? "Click to authenticate and open Private · drop items here to make private"
+          : "Private items · drop items here to make private",
+        onClick: handlePrivateFolderClick,
       }, [
         h("span", { className: "sb-ico" }, smartIconSvg(state.hidePrivate ? "priv-hidden" : "priv-shown")),
         h("span", { className: "sb-lbl" }, "Private"),
-        h("span", { className: "sb-cnt" }, state.hidePrivate ? "Hidden" : "Shown"),
+        h("span", { className: "sb-cnt" }, state.hidePrivate ? "Hidden" : String(privateItems.length)),
       ]);
       privRow.addEventListener("dragover", (e) => {
         if (!state.serverOnline || inTrashView()) return;
@@ -1952,15 +2033,21 @@
         const ids = parseDraggedIds(e);
         onItemDragEnd();
         if (ids.length === 0) return;
-        const makePrivate = state.hidePrivate;
+        const toMark = ids.filter((id) => {
+          const it = state.items.find((x) => x.id === id);
+          return it && !it.nsfw;
+        });
+        clearSelection({ silent: true });
+        if (toMark.length === 0) {
+          showToast("Already in Private");
+          return;
+        }
         const results = await Promise.all(
-          ids.map((id) => api(`/api/items/${encodeURIComponent(id)}`, { method: "PATCH", body: { nsfw: makePrivate } }))
+          toMark.map((id) => api(`/api/items/${encodeURIComponent(id)}`, { method: "PATCH", body: { nsfw: true } }))
         );
         const okCount = results.filter((r) => r.data && r.data.ok).length;
-        clearSelection({ silent: true });
         if (okCount > 0) {
-          const lbl = makePrivate ? "private" : "non-private";
-          showToast(okCount === 1 ? `Marked item as ${lbl}` : `Marked ${okCount} items as ${lbl}`);
+          showToast(okCount === 1 ? "Moved item to Private" : `Moved ${okCount} items to Private`);
           await reloadCatalog();
         } else {
           showToast("Could not update privacy setting", true);
@@ -2020,14 +2107,14 @@
 
     els.sbFolderCount.textContent = String(rootNames.length);
     els.sbFolders.innerHTML = "";
-    const activeRoot = inTrashView() ? "" : rootFolderOf(state.folder);
+    const activeRoot = (inTrashView() || inPrivateView()) ? "" : rootFolderOf(state.folder);
 
     for (const root of rootNames) {
       const st = folderStyleFor(root);
-      const isRootActive = !inTrashView() && state.folder === root;
+      const isRootActive = !inTrashView() && !inPrivateView() && state.folder === root;
       const row = h("button", {
         type: "button",
-        className: `sb-row has-chip${isRootActive ? " active" : ""}${!inTrashView() && state.selectedFolders.has(root) ? " is-selected" : ""}`,
+        className: `sb-row has-chip${isRootActive ? " active" : ""}${!inTrashView() && !inPrivateView() && state.selectedFolders.has(root) ? " is-selected" : ""}`,
         draggable: state.serverOnline ? "true" : "false",
         dataset: { folderPath: root },
         title: state.serverOnline ? `${root} (drag to move, ⌘+Click to select, or drop items/folders here)` : root,
@@ -2361,17 +2448,21 @@
       els.activeFilters.hidden = true;
     }
 
-    // Power / Add / Column count states
+    // Power / Add / Private timer / Column count states
     els.shutdownBtn.hidden = !state.serverOnline;
     els.addBtn.disabled = !state.serverOnline;
-    els.fabDock.hidden = isTrash;
+    els.addBtn.hidden = isTrash;
+    els.fabDock.hidden = isTrash && state.hidePrivate;
+    syncPrivateTimerUi();
     els.colControl.classList.toggle("is-disabled", state.view === "list");
     syncColumnControls();
 
     const folderCount = new Set(base.map((it) => it.folder)).size;
     els.footerStats.textContent = isTrash
       ? `${base.length} in trash`
-      : `${base.length} bookmark${base.length === 1 ? "" : "s"} · ${folderCount} folder${folderCount === 1 ? "" : "s"}`;
+      : inPrivateView()
+        ? `${base.length} private item${base.length === 1 ? "" : "s"}`
+        : `${base.length} bookmark${base.length === 1 ? "" : "s"} · ${folderCount} folder${folderCount === 1 ? "" : "s"}`;
     els.footerMode.textContent = state.serverOnline ? "Local catalog" : "Offline read-only fallback (run main.py for edits)";
   }
 
@@ -2588,7 +2679,7 @@
           toggleFolderSelection(folder.fullPath, { range: e.shiftKey, scopeEl: els.catalogContainer });
           return;
         }
-        selectFolder(folder.fullPath, { stayInTrash: isTrash });
+        selectFolder(folder.fullPath, { stayInTrash: isTrash, stayInPrivate: inPrivateView() });
       },
     }, [
       h("span", { className: "f-card-ico", style: `background:${st.bg};color:${st.fg}` }, [
@@ -2923,6 +3014,13 @@
             h("p", {}, "Items you delete stay here for 30 days before auto-deletion."),
           ])
         );
+      } else if (inPrivateView()) {
+        container.appendChild(
+          h("div", { className: "empty-state" }, [
+            h("h3", {}, "No private items yet"),
+            h("p", {}, "Drag items onto Private or check Private item when adding."),
+          ])
+        );
       } else {
         container.appendChild(
           h("div", { className: "empty-state" }, [
@@ -2971,7 +3069,7 @@
           h("button", {
             type: "button",
             className: "sec-title clickable",
-            onClick: () => selectFolder(grp.targetFolder, { stayInTrash: inTrashView() }),
+            onClick: () => selectFolder(grp.targetFolder, { stayInTrash: inTrashView(), stayInPrivate: inPrivateView() }),
           }, [
             h("span", { className: "dot", style: `background: ${folderColor(grp.targetFolder)}; width: 8px; height: 8px;` }),
             grp.label,
@@ -5106,7 +5204,7 @@
     }
     renderStatusPills();
 
-    const nsfwCheck = h("input", { type: "checkbox", checked: false });
+    const nsfwCheck = h("input", { type: "checkbox", checked: inPrivateView() });
     const browserList = (state.browsers || []).map((b) => ({ id: String(b.id).toLowerCase(), label: b.label }));
     const browserPillsWrap = h("div", { className: "form-privacy-browsers" });
     const browserPillBtns = new Map();
@@ -5278,35 +5376,262 @@
     if (els.detailModal.hidden) document.body.style.overflow = "";
   }
 
-  async function handlePrivateToggle() {
-    if (state.authBusy) return;
+  let privateTimerInterval = null;
+  let privateTimerPulseTimeout = null;
+  let authEventSource = null;
+
+  function buildPrivateTimerRing() {
+    const arc = els.privTimerArc;
+    if (!arc) return;
+    arc.style.strokeDasharray = "100 100";
+    arc.style.strokeDashoffset = "0";
+  }
+
+  function formatCountdownMMSS(ms) {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function syncPrivateTimerUi() {
+    const btn = els.privTimerBtn;
+    if (!btn) return;
     if (state.hidePrivate) {
-      if (!state.serverOnline) { showToast("Start Bookmarks server to authenticate and view private items", true); return; }
-      state.authBusy = true;
-      renderSidebar();
-      let unlocked = false;
-      try {
-        const { data } = await api("/api/auth/private", { method: "POST", body: {} });
-        if (data && data.ok && data.authenticated) {
-          state.hidePrivate = false;
-          unlocked = true;
-        } else showToast((data && data.error) || "Authentication cancelled", true);
-      } catch (err) {
-        showToast(`Authentication failed: ${err}`, true);
-      } finally {
-        state.authBusy = false;
-        if (unlocked) render();
-        else renderSidebar();
-      }
+      btn.hidden = true;
+      btn.classList.remove("is-hovered", "is-option", "is-option-shift", "is-low", "is-long");
       return;
     }
+    buildPrivateTimerRing();
+    btn.hidden = false;
+    const remainingMs = Math.max(0, state.privateLockDeadlineMs - Date.now());
+    const totalMs = Math.max(1, state.privateLockTotalMs || PRIVATE_TIMER_DEFAULT_MS);
+    const ratio = Math.max(0, Math.min(1, remainingMs / totalMs));
+    const isReduce = Boolean(state.optionHeld && state.shiftHeld);
+    const isExtend = Boolean(state.optionHeld && !state.shiftHeld);
+
+    const timeText = formatCountdownMMSS(remainingMs);
+    if (els.privTimerMins && els.privTimerSecs) {
+      const [mm, ss] = timeText.split(":");
+      els.privTimerMins.textContent = mm;
+      els.privTimerSecs.textContent = `/${ss}`;
+    } else if (els.privTimerTime) {
+      els.privTimerTime.textContent = timeText;
+    }
+    btn.classList.toggle("is-long", remainingMs >= 100 * 60 * 1000);
+    btn.classList.toggle("is-low", remainingMs > 0 && remainingMs <= 60 * 1000);
+    btn.classList.toggle("is-hovered", Boolean(state.privateTimerHovered));
+    btn.classList.toggle("is-option", isExtend);
+    btn.classList.toggle("is-option-shift", isReduce);
+
+    if (els.privTimerArc) {
+      els.privTimerArc.style.strokeDashoffset = (100 * (1 - ratio)).toFixed(2);
+    }
+
+    if (isReduce) {
+      btn.title = "Click to subtract 30 minutes from private timer";
+      btn.setAttribute("aria-label", `Subtract 30 minutes from private auto-lock timer (${timeText} remaining)`);
+    } else if (isExtend) {
+      btn.title = "Click to add 30 minutes to private timer";
+      btn.setAttribute("aria-label", `Extend private auto-lock timer by 30 minutes (${timeText} remaining)`);
+    } else {
+      btn.title = `Lock private items now (${timeText} remaining · Option: +30m · Shift+Option: -30m)`;
+      btn.setAttribute("aria-label", `Lock private items now (${timeText} remaining)`);
+    }
+  }
+
+  function startPrivateTimer() {
+    stopPrivateTimer();
+    state.privateLockTotalMs = PRIVATE_TIMER_DEFAULT_MS;
+    state.privateLockDeadlineMs = Date.now() + PRIVATE_TIMER_DEFAULT_MS;
+    syncPrivateTimerUi();
+    privateTimerInterval = window.setInterval(() => {
+      if (state.hidePrivate) {
+        stopPrivateTimer();
+        return;
+      }
+      if (Date.now() >= state.privateLockDeadlineMs) {
+        lockPrivateItems({ reason: "timer" });
+        return;
+      }
+      syncPrivateTimerUi();
+    }, 250);
+  }
+
+  function pulsePrivateTimer(cls = "is-extended") {
+    if (!els.privTimerBtn) return;
+    els.privTimerBtn.classList.remove("is-extended", "is-reduced");
+    void els.privTimerBtn.offsetWidth;
+    els.privTimerBtn.classList.add(cls);
+    if (privateTimerPulseTimeout) clearTimeout(privateTimerPulseTimeout);
+    privateTimerPulseTimeout = setTimeout(() => {
+      if (els.privTimerBtn) els.privTimerBtn.classList.remove("is-extended", "is-reduced");
+    }, 420);
+  }
+
+  function extendPrivateTimer() {
+    if (state.hidePrivate) return;
+    const now = Date.now();
+    const currentRem = Math.max(0, state.privateLockDeadlineMs - now);
+    const nextRem = currentRem + PRIVATE_TIMER_EXTEND_MS;
+    state.privateLockDeadlineMs = now + nextRem;
+    state.privateLockTotalMs = Math.max(nextRem, (state.privateLockTotalMs || PRIVATE_TIMER_DEFAULT_MS) + PRIVATE_TIMER_EXTEND_MS);
+    syncPrivateTimerUi();
+    pulsePrivateTimer("is-extended");
+    showToast(`Extended private timer by 30m (${formatCountdownMMSS(nextRem)})`);
+  }
+
+  function reducePrivateTimer() {
+    if (state.hidePrivate) return;
+    const now = Date.now();
+    const currentRem = Math.max(0, state.privateLockDeadlineMs - now);
+    const nextRem = currentRem - PRIVATE_TIMER_EXTEND_MS;
+    if (nextRem <= 0) {
+      lockPrivateItems({ reason: "timer" });
+      return;
+    }
+    state.privateLockDeadlineMs = now + nextRem;
+    state.privateLockTotalMs = Math.max(nextRem, (state.privateLockTotalMs || PRIVATE_TIMER_DEFAULT_MS) - PRIVATE_TIMER_EXTEND_MS);
+    syncPrivateTimerUi();
+    pulsePrivateTimer("is-reduced");
+    showToast(`Reduced private timer by 30m (${formatCountdownMMSS(nextRem)})`);
+  }
+
+  function stopPrivateTimer() {
+    if (privateTimerInterval !== null) {
+      clearInterval(privateTimerInterval);
+      privateTimerInterval = null;
+    }
+    if (privateTimerPulseTimeout !== null) {
+      clearTimeout(privateTimerPulseTimeout);
+      privateTimerPulseTimeout = null;
+    }
+    state.privateLockDeadlineMs = 0;
+    state.privateLockTotalMs = PRIVATE_TIMER_DEFAULT_MS;
+    state.privateTimerHovered = false;
+    syncPrivateTimerUi();
+  }
+
+  function disconnectAuthEvents() {
+    if (authEventSource) {
+      try { authEventSource.close(); } catch {}
+      authEventSource = null;
+    }
+  }
+
+  function handleLockPayload(payload) {
+    if (state.hidePrivate || !payload || typeof payload !== "object") return;
+    if (payload.screen_locked === true) {
+      lockPrivateItems({ reason: "device-lock" });
+      return;
+    }
+    if (
+      state.privateUnlockEpoch !== null
+      && typeof payload.lock_epoch === "number"
+      && payload.lock_epoch > state.privateUnlockEpoch
+    ) {
+      lockPrivateItems({ reason: "device-lock" });
+    }
+  }
+
+  function connectAuthEvents() {
+    disconnectAuthEvents();
+    if (!state.serverOnline || typeof EventSource === "undefined") return;
+    try {
+      const es = new EventSource("/api/auth/events");
+      es.addEventListener("ready", (evt) => {
+        try {
+          handleLockPayload(JSON.parse(evt.data));
+        } catch {}
+      });
+      es.addEventListener("locked", (evt) => {
+        try {
+          const data = JSON.parse(evt.data);
+          handleLockPayload(data);
+        } catch {
+          lockPrivateItems({ reason: "device-lock" });
+        }
+      });
+      authEventSource = es;
+    } catch {}
+  }
+
+  async function verifyAuthStatus() {
+    if (state.hidePrivate || !state.serverOnline) return;
+    if (Date.now() >= state.privateLockDeadlineMs) {
+      lockPrivateItems({ reason: "timer" });
+      return;
+    }
+    try {
+      const { status, data } = await api("/api/auth/status");
+      if (status === 200 && data && data.ok) handleLockPayload(data);
+    } catch {}
+  }
+
+  function lockPrivateItems({ reason = "manual" } = {}) {
+    if (state.hidePrivate) return;
     state.hidePrivate = true;
+    state.privateUnlockEpoch = null;
+    stopPrivateTimer();
+    disconnectAuthEvents();
     if (state.modalItemId) {
       const openItem = state.items.find((it) => it.id === state.modalItemId);
       if (openItem && openItem.nsfw) closeModal();
     }
-    if (state.folder && !getVisibleItems().some((it) => isInFolder(it.folder, state.folder))) state.folder = "";
+    if (state.smart === "private") {
+      state.smart = "all";
+      state.folder = "";
+    } else if (state.folder && !getVisibleItems().some((it) => isInFolder(it.folder, state.folder))) {
+      state.folder = "";
+    }
+    clearSelection({ silent: true });
     render();
+    if (els.mainScroll && state.smart === "all" && !state.folder) {
+      els.mainScroll.scrollTo({ top: 0, behavior: "instant" });
+    }
+    if (reason === "timer") showToast("Private items auto-locked");
+    else if (reason === "device-lock") showToast("Private items locked (device locked)");
+  }
+
+  async function handlePrivateFolderClick() {
+    if (!state.hidePrivate) {
+      selectSmart("private");
+      return;
+    }
+    if (state.authBusy) return;
+    if (!state.serverOnline) { showToast("Start Bookmarks server to authenticate and view private items", true); return; }
+    state.authBusy = true;
+    renderSidebar();
+    let unlocked = false;
+    try {
+      const { data } = await api("/api/auth/private", { method: "POST", body: {} });
+      if (data && data.ok && data.authenticated) {
+        const wasTrash = inTrashView();
+        state.hidePrivate = false;
+        state.privateUnlockEpoch = typeof data.lock_epoch === "number" ? data.lock_epoch : null;
+        state.smart = "private";
+        state.folder = "";
+        if (wasTrash && state.sort === "deleted") state.sort = "recent";
+        state.editingHeroDesc = false;
+        state.tagsExpanded = false;
+        clearSelection({ silent: true });
+        startPrivateTimer();
+        connectAuthEvents();
+        unlocked = true;
+      } else {
+        showToast((data && data.error) || "Authentication cancelled", true);
+      }
+    } catch (err) {
+      showToast(`Authentication failed: ${err}`, true);
+    } finally {
+      state.authBusy = false;
+      if (unlocked) {
+        render();
+        if (els.mainScroll) els.mainScroll.scrollTo({ top: 0, behavior: "instant" });
+      } else {
+        renderSidebar();
+      }
+    }
   }
 
   async function handleUndo() {
@@ -5404,6 +5729,71 @@
   function bindEvents() {
     els.homeBtn.addEventListener("click", () => selectFolder("", { keepFilters: false }));
     els.addBtn.addEventListener("click", openAddModal);
+    if (els.privTimerBtn) {
+      buildPrivateTimerRing();
+      els.privTimerBtn.addEventListener("mouseenter", (e) => {
+        state.privateTimerHovered = true;
+        state.optionHeld = Boolean(e.altKey);
+        state.shiftHeld = Boolean(e.shiftKey);
+        syncPrivateTimerUi();
+      });
+      els.privTimerBtn.addEventListener("mousemove", (e) => {
+        const nextOpt = Boolean(e.altKey);
+        const nextShift = Boolean(e.shiftKey);
+        if (nextOpt !== state.optionHeld || nextShift !== state.shiftHeld) {
+          state.optionHeld = nextOpt;
+          state.shiftHeld = nextShift;
+          syncPrivateTimerUi();
+        }
+      });
+      els.privTimerBtn.addEventListener("mouseleave", () => {
+        state.privateTimerHovered = false;
+        syncPrivateTimerUi();
+      });
+      els.privTimerBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.altKey && e.shiftKey) reducePrivateTimer();
+        else if (e.altKey) extendPrivateTimer();
+        else lockPrivateItems({ reason: "manual" });
+      });
+    }
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Alt" || e.key === "Shift" || Boolean(e.altKey) !== state.optionHeld || Boolean(e.shiftKey) !== state.shiftHeld) {
+        state.optionHeld = Boolean(e.altKey);
+        state.shiftHeld = Boolean(e.shiftKey);
+        syncPrivateTimerUi();
+      }
+    }, true);
+    window.addEventListener("keyup", (e) => {
+      if (e.key === "Alt" || e.key === "Shift" || Boolean(e.altKey) !== state.optionHeld || Boolean(e.shiftKey) !== state.shiftHeld) {
+        state.optionHeld = Boolean(e.altKey);
+        state.shiftHeld = Boolean(e.shiftKey);
+        syncPrivateTimerUi();
+      }
+    }, true);
+    window.addEventListener("blur", () => {
+      if (state.optionHeld || state.shiftHeld) {
+        state.optionHeld = false;
+        state.shiftHeld = false;
+        syncPrivateTimerUi();
+      }
+    });
+    window.addEventListener("focus", () => {
+      if (!state.hidePrivate) {
+        syncPrivateTimerUi();
+        verifyAuthStatus();
+      }
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !state.hidePrivate) {
+        syncPrivateTimerUi();
+        verifyAuthStatus();
+      }
+    });
+    window.addEventListener("pagehide", () => {
+      disconnectAuthEvents();
+    });
     els.addModalCancel.addEventListener("click", closeAddModal);
     els.addModal.addEventListener("click", (e) => { if (e.target === els.addModal) closeAddModal(); });
     els.undoBtn.addEventListener("click", handleUndo);

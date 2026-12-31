@@ -245,13 +245,32 @@
     </main>
   </div>
 
-  <!-- Floating bottom-right action dock (+ Add) -->
+  <!-- Floating bottom-right action dock (+ Add + Private auto-lock timer) -->
   <div class="fab-dock" id="fabDock">
     <button class="fab-btn fab-add" id="addBtn" type="button" title="Add bookmark (N / Ctrl+N)">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
         <path d="M12 5v14M5 12h14"/>
       </svg>
       <span>Add</span>
+    </button>
+    <button class="fab-btn priv-timer-btn" id="privTimerBtn" type="button" title="Lock private items now (Option: +30m · Shift+Option: -30m)" aria-label="Private items auto-lock timer" hidden>
+      <svg class="priv-timer-border" viewBox="0 0 79 40" aria-hidden="true">
+        <path class="priv-border-track" d="M 39.5 1 L 59 1 A 19 19 0 0 1 59 39 L 20 39 A 19 19 0 0 1 20 1 Z"/>
+        <path class="priv-border-progress" id="privTimerArc" pathLength="100" d="M 39.5 1 L 59 1 A 19 19 0 0 1 59 39 L 20 39 A 19 19 0 0 1 20 1 Z"/>
+      </svg>
+      <span class="priv-timer-slot" aria-hidden="true">
+        <span class="priv-timer-face priv-timer-time" id="privTimerTime"><span id="privTimerMins">100</span><span class="priv-timer-secs" id="privTimerSecs">/00</span></span>
+        <span class="priv-timer-face priv-timer-lock">
+          <span class="priv-timer-lock-main">Lock</span>
+          <span class="priv-timer-lock-sub">now</span>
+        </span>
+        <span class="priv-timer-face priv-timer-extend">
+          <span class="priv-timer-ext-main">+30<span class="priv-timer-ext-suf">m</span></span>
+        </span>
+        <span class="priv-timer-face priv-timer-reduce">
+          <span class="priv-timer-red-main">-30<span class="priv-timer-red-suf">m</span></span>
+        </span>
+      </span>
     </button>
   </div>
 

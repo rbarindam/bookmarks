@@ -2331,7 +2331,7 @@ body.has-dragging .f-card--ghost {
   color: var(--ink-3);
 }
 
-/* ---------------- FLOATING BOTTOM-RIGHT DOCK (+ Add) ---------------- */
+/* ---------------- FLOATING BOTTOM-RIGHT DOCK (+ Add + Private Timer) ---------------- */
 .fab-dock {
   position: fixed;
   right: 22px;
@@ -2339,7 +2339,7 @@ body.has-dragging .f-card--ghost {
   z-index: 45;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .fab-btn {
@@ -2374,6 +2374,250 @@ body.has-dragging .f-card--ghost {
 
 .fab-add:hover:not(:disabled) {
   filter: brightness(1.06);
+}
+
+/* Adaptive pill countdown timer with border progress bar matching the app's UI */
+.priv-timer-btn {
+  position: relative;
+  width: 79px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--ink);
+  box-shadow: var(--shadow-pill);
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 140ms ease, background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.priv-timer-btn:hover {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--danger-bg) 82%, var(--surface));
+}
+
+.priv-timer-btn.is-low {
+  background: color-mix(in srgb, var(--danger-bg) 72%, var(--surface));
+}
+
+.priv-timer-btn.is-option,
+.priv-timer-btn.is-option:hover {
+  background: color-mix(in srgb, var(--status-complete-bg) 88%, var(--surface));
+}
+
+.priv-timer-btn.is-option-shift,
+.priv-timer-btn.is-option-shift:hover {
+  background: color-mix(in srgb, var(--status-wishlisted-bg) 88%, var(--surface));
+}
+
+.priv-timer-btn:active {
+  transform: scale(0.97);
+}
+
+.priv-timer-btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.priv-timer-btn.is-extended {
+  animation: privTimerPulseExt 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.priv-timer-btn.is-reduced {
+  animation: privTimerPulseRed 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes privTimerPulseExt {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.06); box-shadow: 0 10px 24px color-mix(in srgb, var(--status-complete) 28%, transparent); }
+  100% { transform: scale(1); }
+}
+
+@keyframes privTimerPulseRed {
+  0% { transform: scale(1); }
+  45% { transform: scale(0.95); box-shadow: 0 10px 24px color-mix(in srgb, var(--status-wishlisted) 28%, transparent); }
+  100% { transform: scale(1); }
+}
+
+.priv-timer-border {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.priv-border-track {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+
+.priv-border-progress {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 220ms linear, stroke 160ms ease;
+}
+
+.priv-timer-btn.is-hovered:not(.is-option):not(.is-option-shift) .priv-border-progress,
+.priv-timer-btn.is-low .priv-border-progress {
+  stroke: var(--danger);
+}
+
+.priv-timer-btn.is-option .priv-border-progress {
+  stroke: var(--status-complete);
+}
+
+.priv-timer-btn.is-option-shift .priv-border-progress {
+  stroke: var(--status-wishlisted);
+}
+
+.priv-timer-slot {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.priv-timer-face {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  white-space: nowrap;
+  transition: opacity 120ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.priv-timer-time {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.priv-timer-btn.is-long .priv-timer-time {
+  font-size: 13px;
+}
+
+.priv-timer-secs {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  margin-left: 0;
+  color: var(--ink-3);
+}
+
+.priv-timer-btn.is-low .priv-timer-time {
+  color: var(--danger);
+}
+
+.priv-timer-btn.is-low .priv-timer-secs {
+  color: var(--danger);
+  opacity: 0.72;
+}
+
+.priv-timer-lock,
+.priv-timer-extend,
+.priv-timer-reduce {
+  opacity: 0;
+  transform: translateY(2px) scale(0.94);
+}
+
+.priv-timer-btn.is-hovered:not(.is-option):not(.is-option-shift) .priv-timer-time,
+.priv-timer-btn.is-option .priv-timer-time,
+.priv-timer-btn.is-option-shift .priv-timer-time {
+  opacity: 0;
+  transform: translateY(-2px) scale(0.94);
+}
+
+.priv-timer-btn.is-hovered:not(.is-option):not(.is-option-shift) .priv-timer-lock {
+  opacity: 1;
+  transform: translateY(-2.5px) scale(1);
+}
+
+.priv-timer-btn.is-option .priv-timer-extend {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.priv-timer-btn.is-option-shift .priv-timer-reduce {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.priv-timer-lock {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+}
+
+.priv-timer-lock-main {
+  position: relative;
+  z-index: 1;
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--danger);
+  line-height: 0.85;
+}
+
+.priv-timer-lock-sub {
+  position: absolute;
+  left: 50%;
+  top: calc(100% - 1.5px);
+  z-index: 0;
+  transform: translateX(-50%);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--ink-3);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.priv-timer-ext-main,
+.priv-timer-red-main {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.priv-timer-ext-main {
+  color: var(--status-complete);
+}
+
+.priv-timer-red-main {
+  color: var(--status-wishlisted);
+}
+
+.priv-timer-ext-suf,
+.priv-timer-red-suf {
+  font-size: 10.5px;
+  font-weight: 600;
+  margin-left: 1px;
+  opacity: 0.78;
 }
 
 /* =========================================================
